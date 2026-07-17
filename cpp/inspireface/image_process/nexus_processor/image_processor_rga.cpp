@@ -147,6 +147,9 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
                src_width * channels);
     }
 
+    //替代了imfill
+    memset(static_cast<uint8_t*>(dst_buffer.virtual_addr), 0 , aligned_dst_width * dst_height * channels);
+
     dma_sync_cpu_to_device(src_buffer.dma_fd);
     dma_sync_cpu_to_device(dst_buffer.dma_fd);
 
@@ -162,11 +165,12 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
     }
 
     // 5. Fill entire destination area with black first
+    /*
     ret = imfill(dst_buffer.buffer, {0, 0, dst_width, dst_height}, 0x000000);
     if (ret != IM_STATUS_SUCCESS) {
         INSPIRECV_LOG(ERROR) << "RGA fill failed: " << imStrError((IM_STATUS)ret);
         return -1;
-    }
+    }*/
 
     // 6. Copy source image to specified position in destination
     ret = improcess(src_buffer.buffer, dst_buffer.buffer, {}, src_rect, dst_rect, {}, IM_SYNC);
@@ -214,6 +218,9 @@ int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_wid
                src_width * channels);
     }
 
+    //替代了imfill
+    memset(static_cast<uint8_t*>(dst_buffer.virtual_addr), 0 , aligned_dst_width * aligned_dst_height * channels);
+
     dma_sync_cpu_to_device(src_buffer.dma_fd);
     dma_sync_cpu_to_device(dst_buffer.dma_fd);
 
@@ -228,12 +235,13 @@ int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_wid
     }
 
     // 5. Fill entire destination area with black first
+    /*
     im_rect fill_rect = {0, 0, aligned_dst_width, aligned_dst_height};
     ret = imfill(dst_buffer.buffer, fill_rect, 0x000000);  // Fill with black
     if (ret != IM_STATUS_SUCCESS) {
         INSPIRECV_LOG(ERROR) << "RGA fill failed: " << imStrError((IM_STATUS)ret);
         return -1;
-    }
+    }*/
 
     // 6. Execute resize operation, image will be placed in top-left corner
     ret = improcess(src_buffer.buffer, dst_buffer.buffer, {}, src_rect, dst_rect, {}, IM_SYNC);

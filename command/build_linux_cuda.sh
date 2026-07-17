@@ -47,8 +47,9 @@ cmake -DCMAKE_SYSTEM_NAME=Linux \
   -DMNN_CUDA=ON \
   -DISF_GLOBAL_INFERENCE_BACKEND_USE_MNN_CUDA=ON \
   -Wno-dev \
-  -DISF_LINUX_MNN_CUDA=/home/tunm/softwate/MNN-2.7.2/build_cuda ${SCRIPT_DIR}
+  -DCMAKE_INSTALL_PREFIX=./install \
+  -DISF_LINUX_MNN_CUDA=/tmp/tmp.Qn3dM36KwC/3rdparty/MNN/build/install ${SCRIPT_DIR}
 
-make -j4
+make -j4 install
 
 move_install_files "$(pwd)"

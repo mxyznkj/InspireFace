@@ -60,6 +60,8 @@ static const SDKInfo g_sdk_info = {
     "CoreML(ANE)",
 #elif defined(ISF_ENABLE_RKNN)
     "RKNN(RKNPU)",
+#elif defined(ISF_GLOBAL_INFERENCE_BACKEND_USE_MNN_CUDA)
+    "MNN(CPU+GPU<CUDA>)",
 #else
     "MNN(CPU-Only)",
 #endif

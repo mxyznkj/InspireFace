@@ -22,6 +22,16 @@ void RgaImageProcessor::SetAlignedWidth(int width) {
 
 int32_t RgaImageProcessor::Resize(const uint8_t* src_data, int src_width, int src_height, int channels, uint8_t** dst_data, int dst_width,
                                   int dst_height) {
+    //解决rga3 要求输入宽度最小68
+    if(dst_width < 68){
+        dst_width = 68;
+    }
+
+    //解决rga rgb888 width stride should be 16 aligned!
+    if(aligned_width_ < 16){
+        aligned_width_ = 16;
+    }
+
     // Calculate width aligned to 4 bytes
     int aligned_src_width = (src_width + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_
     int aligned_dst_width = (dst_width + aligned_width_ - 1) & ~(aligned_width_ - 1);
@@ -187,6 +197,17 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
 
 int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_width, int src_height, int channels, int dst_width, int dst_height,
                                             uint8_t** dst_data, float& scale) {
+
+    //解决rga3 要求输入宽度最小68
+    if(dst_width < 68){
+        dst_width = 68;
+    }
+
+    //解决rga rgb888 width stride should be 16 aligned!
+    if(aligned_width_ < 16){
+        aligned_width_ = 16;
+    }
+
     // Ensure target dimensions are multiples of 4
     int aligned_dst_width = (dst_width + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_
     int aligned_dst_height = (dst_height + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_

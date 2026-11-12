@@ -6,6 +6,8 @@
 
 using namespace inspirecv;
 using namespace inspire;
+#include <chrono>
+#include <deque>
 
 int main(int argc, char** argv) {
 
@@ -20,28 +22,52 @@ int main(int argc, char** argv) {
 
     // Global init(only once)
     INSPIREFACE_CONTEXT->Reload(model_path);
-//    INSPIREFACE_CONTEXT->SwitchImageProcessingBackend(inspire::Launch::ImageProcessingBackend::IMAGE_PROCESSING_CPU);
+    INSPIREFACE_CONTEXT->SwitchImageProcessingBackend(inspire::Launch::ImageProcessingBackend::IMAGE_PROCESSING_RGA);
+    INSPIREFACE_CONTEXT->SetRockchipDmaHeapPath("/dev/dma_heap/system");
 
     // Create image and frame process
     inspirecv::Image image1 = inspirecv::Image::Create(image_path);
     inspirecv::FrameProcess process1 = inspirecv::FrameProcess::Create(image1.Data(), image1.Height(), image1.Width(), inspirecv::BGR, inspirecv::ROTATION_0);
 
 
+    int detect_level_px = 640;
     // Create session
     inspire::CustomPipelineParameter param;
     param.enable_recognition = true;
     std::shared_ptr<inspire::Session> session(
-        inspire::Session::CreatePtr(inspire::DETECT_MODE_ALWAYS_DETECT, 1, param, 640));
+        inspire::Session::CreatePtr(inspire::DETECT_MODE_TRACK_BY_DETECT, 100, param, 640));
     INSPIREFACE_CHECK_MSG(session != nullptr, "Session is not valid");
 
     // Detect and track
-    std::vector<inspire::FaceTrackWrap> results1;
-    for (int i = 0; i < 2; ++i) {
+    // 在 while 循环外定义
+    std::deque<std::chrono::steady_clock::time_point> frame_times;
+    while(true){
+
+        // 记录本帧时间
+        auto now = std::chrono::steady_clock::now();
+        frame_times.push_back(now);
+
+        // 移除 1 秒之前的时间戳
+        while (!frame_times.empty() &&std::chrono::duration_cast<std::chrono::milliseconds>(now - frame_times.front()).count() > 1000) {
+            frame_times.pop_front();
+        }
+        // 最近 1 秒内的调用次数
+        size_t fps = frame_times.size();
+
+        std::vector<inspire::FaceTrackWrap> results1;
         session->FaceDetectAndTrack(process1, results1);
-        INSPIREFACE_CHECK_MSG(!results1.empty() , "No face detected");
-        std::cout << "人脸检测完成: "<< std::endl;
-        std::cout <<"x,y,w,h="<<results1[0].rect.x<<","<<results1[0].rect.y<< ","<<results1[0].rect.width<<","<<results1[0].rect.height<< std::endl;
+        /*
+        for (int i = 0; i < results1.size(); ++i) {
+            INSPIREFACE_CHECK_MSG(!results1.empty() , "No face detected");
+            std::cout << "人脸检测完成: "<< std::endl;
+            auto rect = results1[i].rect;
+            std::cout << "人脸 "<<i+1<<", x,y,w,h="<<rect.x<<","<<rect.y<< ","<<rect.width<<","<<rect.height<< std::endl;
+            //image1.DrawRect(inspirecv::Rect<int>(rect.x,rect.y,rect.width,rect.height), inspirecv::Color::Green, 3);
+        }*/
+        std::cout<< "跟踪人数："<<results1.size() << ",帧率: " << fps << " fps" << std::endl;
     }
+    /*
+    image1.Write("images/out-640.jpg");
 
     // Get feature
     inspire::FaceEmbedding feature1;
@@ -49,9 +75,9 @@ int main(int argc, char** argv) {
 	std::cout << "人脸向量化完成: "<< std::endl;
 	std::cout <<"isNormal="<<feature1.isNormal<< std::endl;
 	std::cout <<",norm="<<feature1.norm<< std::endl;
-	std::cout <<",embedding="<< std::endl;
+	std::cout <<",embedding=";
 	for (size_t i = 0; i < feature1.embedding.size(); i++) {
-		std::cout << feature1.embedding[i] << " "<< std::endl;
-	}
+		std::cout << feature1.embedding[i] << ",";
+	}*/
     return 0;
 }

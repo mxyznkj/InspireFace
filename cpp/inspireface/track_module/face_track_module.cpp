@@ -36,7 +36,7 @@ FaceTrackModule::FaceTrackModule(DetectModuleMode mode, int max_detected_faces, 
         m_detect_mode_landmark_ = true;
     } else {
         // This version uses lmk106 to replace five key points, so lmk must be forcibly enabled!
-        m_detect_mode_landmark_ = true;
+        m_detect_mode_landmark_ = false;
     }
     if (m_mode_ == DETECT_MODE_TRACK_BY_DETECT) {
         m_TbD_tracker_ = std::make_shared<BYTETracker>(TbD_mode_fps, 30);

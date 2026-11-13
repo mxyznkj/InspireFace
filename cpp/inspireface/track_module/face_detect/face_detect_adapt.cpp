@@ -136,8 +136,8 @@ void FaceDetectAdapt::_decode(const std::vector<float> &cls_pred, const std::vec
             //            }
             results.push_back(faceInfo);
         }
-        std::sort(results.begin(), results.end(), SortBoxSizeAdapt);
     }
+    std::sort(results.begin(), results.end(), SortBoxSizeAdapt);
 }
 
 void FaceDetectAdapt::SetNmsThreshold(float mNmsThreshold) {

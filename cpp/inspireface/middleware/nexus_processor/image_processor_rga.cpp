@@ -12,9 +12,15 @@ RgaImageProcessor::~RgaImageProcessor() {}
 
 int32_t RgaImageProcessor::Resize(const uint8_t* src_data, int src_width, int src_height, int channels, uint8_t** dst_data, int dst_width,
                                   int dst_height) {
-    // Calculate width aligned to 4 bytes
-    int aligned_src_width = (src_width + 3) & ~3;  // Round up to nearest multiple of 4
-    int aligned_dst_width = (dst_width + 3) & ~3;
+
+    //解决rga3 要求输入宽度最小68
+    if(dst_width < 68){
+        dst_width = 68;
+    }
+
+    // Calculate width aligned to 16 bytes
+    int aligned_src_width = (src_width + 15) & ~15;  // Round up to nearest multiple of 4
+    int aligned_dst_width = (dst_width + 15) & ~15;
 
     // 1. Get or create source buffer with aligned width
     BufferKey src_key{aligned_src_width, src_height, channels};
@@ -136,6 +142,9 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
                src_width * channels);
     }
 
+    //替代了imfill
+    memset(static_cast<uint8_t*>(dst_buffer.virtual_addr), 0 , aligned_dst_width * dst_height * channels);
+
     dma_sync_cpu_to_device(src_buffer.dma_fd);
     dma_sync_cpu_to_device(dst_buffer.dma_fd);
 
@@ -151,11 +160,12 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
     }
 
     // 5. Fill entire destination area with black first
+    /*
     ret = imfill(dst_buffer.buffer, {0, 0, dst_width, dst_height}, 0x000000);
     if (ret != IM_STATUS_SUCCESS) {
         INSPIRECV_LOG(ERROR) << "RGA fill failed: " << imStrError((IM_STATUS)ret);
         return -1;
-    }
+    }*/
 
     // 6. Copy source image to specified position in destination
     ret = improcess(src_buffer.buffer, dst_buffer.buffer, {}, src_rect, dst_rect, {}, IM_SYNC);
@@ -172,9 +182,14 @@ int32_t RgaImageProcessor::Padding(const uint8_t* src_data, int src_width, int s
 
 int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_width, int src_height, int channels, int dst_width, int dst_height,
                                             uint8_t** dst_data, float& scale) {
-    // Ensure target dimensions are multiples of 4
-    int aligned_dst_width = (dst_width + 3) & ~3;
-    int aligned_dst_height = (dst_height + 3) & ~3;
+    //解决rga3 要求输入宽度最小68
+    if(dst_width < 68){
+        dst_width = 68;
+    }
+
+    // Ensure target dimensions are multiples of 16
+    int aligned_dst_width = (dst_width + 15) & ~15;
+    int aligned_dst_height = (dst_height + 15) & ~15;
 
     // Calculate scale (take minimum to fit target box)
     scale = std::min(static_cast<float>(aligned_dst_width) / src_width, static_cast<float>(aligned_dst_height) / src_height);
@@ -203,6 +218,9 @@ int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_wid
                src_width * channels);
     }
 
+    //替代了imfill
+    memset(static_cast<uint8_t*>(dst_buffer.virtual_addr), 0 , aligned_dst_width * aligned_dst_height * channels);
+
     dma_sync_cpu_to_device(src_buffer.dma_fd);
     dma_sync_cpu_to_device(dst_buffer.dma_fd);
 
@@ -217,12 +235,13 @@ int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_wid
     }
 
     // 5. Fill entire destination area with black first
+    /*
     im_rect fill_rect = {0, 0, aligned_dst_width, aligned_dst_height};
     ret = imfill(dst_buffer.buffer, fill_rect, 0x000000);  // Fill with black
     if (ret != IM_STATUS_SUCCESS) {
         INSPIRECV_LOG(ERROR) << "RGA fill failed: " << imStrError((IM_STATUS)ret);
         return -1;
-    }
+    }*/
 
     // 6. Execute resize operation, image will be placed in top-left corner
     ret = improcess(src_buffer.buffer, dst_buffer.buffer, {}, src_rect, dst_rect, {}, IM_SYNC);

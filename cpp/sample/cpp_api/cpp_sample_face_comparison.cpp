@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
     // Create session
     inspire::CustomPipelineParameter param;
     param.enable_recognition = true;
+    //param.enable_face_quality = true;
     std::shared_ptr<inspire::Session> session(
         inspire::Session::CreatePtr(inspire::DETECT_MODE_TRACK_BY_DETECT, 100, param, 640));
     INSPIREFACE_CHECK_MSG(session != nullptr, "Session is not valid");
@@ -54,29 +55,22 @@ int main(int argc, char** argv) {
         // 最近 1 秒内的调用次数
         size_t fps = frame_times.size();
 
-        std::vector<inspire::FaceTrackWrap> results1;
-        session->FaceDetectAndTrack(process1, results1);
+        std::vector<inspire::FaceTrackWrap> faces;
+        session->FaceDetectAndTrack(process1, faces);
         int max_track_id = 0;
 
-        for (int i = 0; i < results1.size(); ++i) {
-            max_track_id = std::max(max_track_id, results1[i].trackId);
+        for (int i = 0; i < faces.size(); ++i) {
+            max_track_id = std::max(max_track_id, faces[i].trackId);
 
             //auto rect = results1[i].rect;
             //image1.DrawRect(inspirecv::Rect<int>(rect.x,rect.y,rect.width,rect.height), inspirecv::Color::Green, 3);
 
             // Get feature
             //inspire::FaceEmbedding feature1;
-            //session->FaceFeatureExtract(process1, results1[i], feature1);
-            //std::cout << "人脸向量化完成: " << results1[i].trackState<< std::endl;
-            //std::cout <<"isNormal="<<feature1.isNormal<< std::endl;
-            //std::cout <<",norm="<<feature1.norm<< std::endl;
-            //std::cout <<",embedding=";
-            //for (size_t i = 0; i < feature1.embedding.size(); i++) {
-            //    std::cout << feature1.embedding[i] << ",";
-            //}
-
+            //session->FaceFeatureExtract(process1, faces[i], feature1);
+            //std::cout << "人脸向量化完成: "<<feature1.embedding.size()<< std::endl;
         }
-        std::cout<< "跟踪人数："<<results1.size() << ",帧率: " << fps << " fps max_track_id="<< max_track_id<< std::endl;
+        std::cout<< "跟踪人数："<<faces.size() << ",帧率: " << fps << " fps max_track_id="<< max_track_id<< std::endl;
     }
     /*
     image1.Write("images/out-640.jpg");

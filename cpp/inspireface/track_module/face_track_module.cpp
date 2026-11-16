@@ -6,6 +6,7 @@
 #include "face_track_module.h"
 #include "log.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include "middleware/costman.h"
 #include "middleware/model_archive/inspire_archive.h"
@@ -17,6 +18,27 @@
 #include "launch.h"
 
 namespace inspire {
+
+namespace {
+
+/**
+ * @brief Checks whether the detector delivered 5 usable key points.
+ *
+ * Detection models without a landmark head leave FaceLoc::lmk untouched, so the buffer must be
+ * validated before it is used: the points are rejected when they are not finite or all zero.
+ */
+bool IsValidDetectorLandmark5(const float *lmk) {
+    bool non_zero = false;
+    for (int i = 0; i < 10; ++i) {
+        if (!std::isfinite(lmk[i])) {
+            return false;
+        }
+        non_zero = non_zero || (lmk[i] != 0.0f);
+    }
+    return non_zero;
+}
+
+}  // namespace
 
 FaceTrackModule::FaceTrackModule(DetectModuleMode mode, int max_detected_faces, int detection_interval, int track_preview_size,
                                  int dynamic_detection_input_level, int TbD_mode_fps, bool detect_mode_landmark)
@@ -36,7 +58,7 @@ FaceTrackModule::FaceTrackModule(DetectModuleMode mode, int max_detected_faces, 
         m_detect_mode_landmark_ = true;
     } else {
         // This version uses lmk106 to replace five key points, so lmk must be forcibly enabled!
-        m_detect_mode_landmark_ = false;
+        m_detect_mode_landmark_ = detect_mode_landmark;
     }
     if (m_mode_ == DETECT_MODE_TRACK_BY_DETECT) {
         m_TbD_tracker_ = std::make_shared<BYTETracker>(TbD_mode_fps, 30);
@@ -74,7 +96,8 @@ bool FaceTrackModule::TrackFace(inspirecv::FrameProcess &image, FaceObjectIntern
     // Increase track count
     face.IncrementTrackingCount();
 
-    float score;
+    // Confidence of the track verification (refine-net). Only computed when the landmark stage runs.
+    float score = 1.0f;
     // If it is a detection state, calculate the affine transformation matrix
     if (face.TrackingState() == ISF_DETECT) {
         COST_TIME_SIMPLE(GetRectSquare);
@@ -90,6 +113,12 @@ bool FaceTrackModule::TrackFace(inspirecv::FrameProcess &image, FaceObjectIntern
                                                    {0, (float)m_landmark_param_->input_size}};
         affine = inspirecv::SimilarityTransformEstimate(camera_pts, dst_pts);
         face.setTransMatrix(affine);
+
+        // The detector key points are delivered in the preview image; move them once, into the coordinate
+        // system of the outputs (the original image). They are kept as is while the face is tracked.
+        if (face.detect_lmk_.size() == 5) {
+            face.detect_lmk_ = ApplyTransformToPoints(face.detect_lmk_, rotation_mode_affine);
+        }
 
         if (!m_detect_mode_landmark_) {
             /*If landmark is not extracted, the detection frame of the preview image needs to be changed
@@ -213,6 +242,17 @@ bool FaceTrackModule::TrackFace(inspirecv::FrameProcess &image, FaceObjectIntern
         face.high_result.lmk[2] = landmark_smooth[m_landmark_param_->semantic_index.nose_corner];
         face.high_result.lmk[3] = landmark_smooth[m_landmark_param_->semantic_index.mouth_left_corner];
         face.high_result.lmk[4] = landmark_smooth[m_landmark_param_->semantic_index.mouth_right_corner];
+    }else{
+        // The detector delivers 5 key points with every detection (BYTETracker passes the ones of the last
+        // matched detection through), so they are the reference key points of the face. They were moved to the
+        // output coordinate system when the face was detected. When the detector provides none, the values
+        // produced above are kept untouched.
+        if (face.detect_lmk_.size() == 5) {
+            face.high_result.lmk = face.detect_lmk_;
+            if (face.high_result.lmk_quality.size() < 5) {
+                face.high_result.lmk_quality.assign(5, 2.0f);
+            }
+        }
     }
 
     // If tracking status, update the confidence level
@@ -358,6 +398,13 @@ void FaceTrackModule::DetectFace(const inspirecv::Image &input, float scale) {
             }
             obj.label = 0;  // assuming all detections are faces
             obj.prob = box.score;
+            obj.has_lmk = IsValidDetectorLandmark5(box.lmk);
+            if (obj.has_lmk) {
+                // Hand the 5 key points to the tracker so that they are passed through with the track.
+                for (int k = 0; k < 10; ++k) {
+                    obj.lmk[k] = box.lmk[k];
+                }
+            }
             objects.push_back(obj);
         }
         std::vector<STrack> output_stracks = m_TbD_tracker_->update(objects);
@@ -365,6 +412,14 @@ void FaceTrackModule::DetectFace(const inspirecv::Image &input, float scale) {
             inspirecv::Rect<int> rect = inspirecv::Rect<int>(st_track.tlwh[0], st_track.tlwh[1], st_track.tlwh[2], st_track.tlwh[3]);
             FaceObjectInternal faceinfo(st_track.track_id, rect, FaceLandmarkAdapt::NUM_OF_LANDMARK + 10);
             faceinfo.detect_bbox_ = rect.As<int>();
+            if (st_track.has_lmk) {
+                // Key points of the last detection matched to this track, re-mapped into its track box.
+                faceinfo.detect_lmk_.resize(5);
+                for (int k = 0; k < 5; ++k) {
+                    faceinfo.detect_lmk_[k].SetX(st_track.lmk[k * 2 + 0]);
+                    faceinfo.detect_lmk_[k].SetY(st_track.lmk[k * 2 + 1]);
+                }
+            }
             candidate_faces_.push_back(faceinfo);
         }
     } else {
@@ -387,6 +442,14 @@ void FaceTrackModule::DetectFace(const inspirecv::Image &input, float scale) {
             FaceObjectInternal faceinfo(tracking_idx_, bbox[i], m_landmark_param_->num_of_landmark + 10);
             faceinfo.detect_bbox_ = bbox[i];
             faceinfo.SetConfidence(boxes[i].score);
+            // Carry the 5 detector key points; TrackFace maps them into the output coordinate system.
+            if (IsValidDetectorLandmark5(boxes[i].lmk)) {
+                faceinfo.detect_lmk_.resize(5);
+                for (int k = 0; k < 5; ++k) {
+                    faceinfo.detect_lmk_[k].SetX(boxes[i].lmk[k * 2 + 0]);
+                    faceinfo.detect_lmk_[k].SetY(boxes[i].lmk[k * 2 + 1]);
+                }
+            }
 
             // Control that the number of faces detected does not exceed the maximum limit
             if (candidate_faces_.size() >= max_detected_faces_) {

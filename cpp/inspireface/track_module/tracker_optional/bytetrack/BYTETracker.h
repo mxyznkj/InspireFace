@@ -7,6 +7,10 @@ struct Object {
     inspirecv::Rect<int> rect;
     int label;
     float prob;
+    /// Whether lmk holds 5 valid key points (models without a landmark head leave them invalid).
+    bool has_lmk = false;
+    /// 5 key points (x0, y0, ..., x4, y4), in the same coordinate system as rect.
+    float lmk[10] = {0};
 };
 
 class BYTETracker {

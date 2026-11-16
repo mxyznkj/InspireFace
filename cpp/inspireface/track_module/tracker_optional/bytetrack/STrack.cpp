@@ -21,6 +21,26 @@ STrack::STrack(vector<float> tlwh_, float score) {
 
 STrack::~STrack() {}
 
+void STrack::set_lmk(const float *src_lmk, const float *src_box_tlwh) {
+    if (src_lmk == nullptr || src_box_tlwh == nullptr || src_box_tlwh[2] <= 0.0f || src_box_tlwh[3] <= 0.0f) {
+        return;
+    }
+    for (int i = 0; i < 10; ++i) {
+        lmk[i] = src_lmk[i];
+    }
+    has_lmk = true;
+
+    // Re-express the points in the current box (the Kalman filtered one), so they follow the track box.
+    if (tlwh.size() >= 4 && tlwh[2] > 0.0f && tlwh[3] > 0.0f) {
+        const float sx = tlwh[2] / src_box_tlwh[2];
+        const float sy = tlwh[3] / src_box_tlwh[3];
+        for (int i = 0; i < 5; ++i) {
+            lmk[i * 2 + 0] = tlwh[0] + (lmk[i * 2 + 0] - src_box_tlwh[0]) * sx;
+            lmk[i * 2 + 1] = tlwh[1] + (lmk[i * 2 + 1] - src_box_tlwh[1]) * sy;
+        }
+    }
+}
+
 void STrack::activate(byte_kalman::KalmanFilter &kalman_filter, int frame_id) {
     this->kalman_filter = kalman_filter;
     this->track_id = this->next_id();
@@ -51,6 +71,11 @@ void STrack::activate(byte_kalman::KalmanFilter &kalman_filter, int frame_id) {
     // this->is_activated = true;
     this->frame_id = frame_id;
     this->start_frame = frame_id;
+
+    // The key points arrived with the detection box (`_tlwh`); express them in the track box.
+    if (this->has_lmk) {
+        set_lmk(this->lmk, this->_tlwh.data());
+    }
 }
 
 void STrack::re_activate(STrack &new_track, int frame_id, bool new_id) {
@@ -72,6 +97,10 @@ void STrack::re_activate(STrack &new_track, int frame_id, bool new_id) {
     this->is_activated = true;
     this->frame_id = frame_id;
     this->score = new_track.score;
+    if (new_track.has_lmk) {
+        // Take the points of the matched detection and map them into the current track box.
+        set_lmk(new_track.lmk, new_track.tlwh.data());
+    }
     if (new_id)
         this->track_id = next_id();
 }
@@ -98,6 +127,10 @@ void STrack::update(STrack &new_track, int frame_id) {
     this->is_activated = true;
 
     this->score = new_track.score;
+    if (new_track.has_lmk) {
+        // Take the points of the matched detection and map them into the current track box.
+        set_lmk(new_track.lmk, new_track.tlwh.data());
+    }
 }
 
 void STrack::static_tlwh() {

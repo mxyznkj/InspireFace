@@ -25,6 +25,15 @@ public:
     void re_activate(STrack &new_track, int frame_id, bool new_id = false);
     void update(STrack &new_track, int frame_id);
 
+    /**
+     * @brief Carries the 5 detector key points to this track.
+     *
+     * The points are given in the coordinate system of `src_box_tlwh` (the box of the detection they
+     * were delivered with) and are re-mapped into the current box, so they stay glued to the track box
+     * whatever Kalman filtering did to the box.
+     */
+    void set_lmk(const float *src_lmk, const float *src_box_tlwh);
+
 public:
     bool is_activated;
     int track_id;
@@ -40,6 +49,11 @@ public:
     KAL_MEAN mean;
     KAL_COVA covariance;
     float score;
+
+    /// Whether lmk holds 5 valid key points.
+    bool has_lmk = false;
+    /// 5 key points (x0, y0, ..., x4, y4), expressed in the current tlwh box.
+    float lmk[10] = {0};
 
 private:
     byte_kalman::KalmanFilter kalman_filter;

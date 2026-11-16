@@ -201,6 +201,9 @@ public:
 public:
     std::vector<inspirecv::Point2f> landmark_;
     std::vector<std::vector<inspirecv::Point2f>> landmark_smooth_aux_;
+    /// 5 key points delivered by the detector, in the coordinate system of the image the detector ran on
+    /// (the preview image), passed through BYTETracker. Empty when the detector provides none.
+    std::vector<inspirecv::Point2f> detect_lmk_;
     inspirecv::Rect2i bbox_;
     inspirecv::Vec3f euler_angle_;
     std::vector<float> pose_euler_angle_;

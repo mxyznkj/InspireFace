@@ -46,6 +46,10 @@ vector<STrack> BYTETracker::update(const vector<Object> &objects) {
             float score = objects[i].prob;
 
             STrack strack(STrack::tlbr_to_tlwh(tlbr_), score);
+            if (objects[i].has_lmk) {
+                // Carry the detector key points with the detection; they are passed through the tracker.
+                strack.set_lmk(objects[i].lmk, strack.tlwh.data());
+            }
             if (score >= track_thresh) {
                 detections.push_back(strack);
             } else {

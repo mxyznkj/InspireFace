@@ -61,29 +61,23 @@ int main(int argc, char** argv) {
 
         for (int i = 0; i < faces.size(); ++i) {
             max_track_id = std::max(max_track_id, faces[i].trackId);
+            /*
+            auto rect = faces[i].rect;
+            image1.DrawRect(inspirecv::Rect<int>(rect.x,rect.y,rect.width,rect.height), inspirecv::Color::Green, 3);
 
-            //auto rect = results1[i].rect;
-            //image1.DrawRect(inspirecv::Rect<int>(rect.x,rect.y,rect.width,rect.height), inspirecv::Color::Green, 3);
+            for(int j = 0;j < 5;j++){
+                image1.DrawCircle(Point<int>(faces[i].keyPoints[j].x,faces[i].keyPoints[j].y), 2,inspirecv::Color::Green, 3);
+            }
 
-            // Get feature
-            //inspire::FaceEmbedding feature1;
-            //session->FaceFeatureExtract(process1, faces[i], feature1);
-            //std::cout << "人脸向量化完成: "<<feature1.embedding.size()<< std::endl;
+            Get feature
+            inspire::FaceEmbedding feature1;
+            session->FaceFeatureExtract(process1, faces[i], feature1);
+            std::cout << "人脸向量化完成: "<<feature1.embedding.size()<< std::endl;*/
         }
         std::cout<< "跟踪人数："<<faces.size() << ",帧率: " << fps << " fps max_track_id="<< max_track_id<< std::endl;
-    }
-    /*
-    image1.Write("images/out-640.jpg");
 
-    // Get feature
-    inspire::FaceEmbedding feature1;
-    session->FaceFeatureExtract(process1, results1[0], feature1);
-	std::cout << "人脸向量化完成: "<< std::endl;
-	std::cout <<"isNormal="<<feature1.isNormal<< std::endl;
-	std::cout <<",norm="<<feature1.norm<< std::endl;
-	std::cout <<",embedding=";
-	for (size_t i = 0; i < feature1.embedding.size(); i++) {
-		std::cout << feature1.embedding[i] << ",";
-	}*/
+        //image1.Write("images/out-640-DETECT_MODE_TRACK_BY_DETECT.jpg");
+        //break;
+    }
     return 0;
 }

@@ -15,12 +15,16 @@ RBGAntiSpoofingAdapt::RBGAntiSpoofingAdapt(int input_size, bool use_softmax) : A
 float RBGAntiSpoofingAdapt::operator()(const inspirecv::Image& bgr_affine27) {
     AnyTensorOutputs outputs;
     if (bgr_affine27.Width() != m_input_size_ || bgr_affine27.Height() != m_input_size_) {
-        // auto resized = bgr_affine27.Resize(m_input_size_, m_input_size_);
         uint8_t* resized_data = nullptr;
-        float scale;
-        m_processor_->Resize(bgr_affine27.Data(), bgr_affine27.Width(), bgr_affine27.Height(), bgr_affine27.Channels(), &resized_data, m_input_size_,
-                             m_input_size_);
-        auto resized = inspirecv::Image::Create(m_input_size_, m_input_size_, bgr_affine27.Channels(), resized_data, false);
+        auto ret = m_processor_->Resize(bgr_affine27.Data(), bgr_affine27.Width(), bgr_affine27.Height(), bgr_affine27.Channels(), &resized_data,
+                                        m_input_size_, m_input_size_);
+        inspirecv::Image resized;
+        if (ret == -1) {
+            // The backend refused the resize (e.g. RGA minimum width): fall back to the CPU.
+            resized = bgr_affine27.Resize(m_input_size_, m_input_size_);
+        } else {
+            resized = inspirecv::Image::Create(m_input_size_, m_input_size_, bgr_affine27.Channels(), resized_data, false);
+        }
         Forward(resized, outputs);
     } else {
         Forward(bgr_affine27, outputs);

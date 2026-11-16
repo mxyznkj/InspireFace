@@ -17,9 +17,15 @@ float MaskPredictAdapt::operator()(const inspirecv::Image& bgr_affine) {
     } else {
         // auto resized = bgr_affine.Resize(m_input_size_, m_input_size_);
         uint8_t* resized_data = nullptr;
-        m_processor_->Resize(bgr_affine.Data(), bgr_affine.Width(), bgr_affine.Height(), bgr_affine.Channels(), &resized_data, m_input_size_,
-                             m_input_size_);
-        auto resized = inspirecv::Image::Create(m_input_size_, m_input_size_, bgr_affine.Channels(), resized_data, false);
+        auto ret = m_processor_->Resize(bgr_affine.Data(), bgr_affine.Width(), bgr_affine.Height(), bgr_affine.Channels(), &resized_data,
+                                        m_input_size_, m_input_size_);
+        inspirecv::Image resized;
+        if (ret == -1) {
+            // The backend refused the resize (e.g. RGA minimum width): fall back to the CPU.
+            resized = bgr_affine.Resize(m_input_size_, m_input_size_);
+        } else {
+            resized = inspirecv::Image::Create(m_input_size_, m_input_size_, bgr_affine.Channels(), resized_data, false);
+        }
         Forward(resized, outputs);
     }
     m_processor_->MarkDone();

@@ -22,9 +22,13 @@ void RgaImageProcessor::SetAlignedWidth(int width) {
 
 int32_t RgaImageProcessor::Resize(const uint8_t* src_data, int src_width, int src_height, int channels, uint8_t** dst_data, int dst_width,
                                   int dst_height) {
-    //解决rga3 要求输入宽度最小68
-    if(dst_width < 68){
-        dst_width = 68;
+    // RGA3 requires a minimum width. Clamping the requested width up would make the DMA buffer wider than
+    // the destination the callers ask for (e.g. 24 -> 68 -> aligned 80): the content is then squeezed into
+    // the padded width and the caller, who builds a tightly packed dst_width-wide image from the buffer,
+    // reads a wrong stride. Report failure instead so the caller can fall back to a CPU resize.
+    if (dst_width < 68) {
+        //INSPIRECV_LOG(WARN) << "RGA cannot resize to a width below 68 (" << dst_width << "), fallback to CPU is required";
+        return -1;
     }
 
     //解决rga rgb888 width stride should be 16 aligned!
@@ -215,14 +219,19 @@ int32_t RgaImageProcessor::ResizeAndPadding(const uint8_t* src_data, int src_wid
     // Calculate scale (take minimum to fit target box)
     scale = std::min(static_cast<float>(aligned_dst_width) / src_width, static_cast<float>(aligned_dst_height) / src_height);
 
-    // Calculate scaled dimensions
+    // Content size. It MUST match `scale` exactly: the caller converts the model outputs back with
+    // `coordinate / scale`, so scaling the content to the aligned size (rounding up) would stretch the
+    // image and make the coordinates drift proportionally (e.g. 640x360 -> 368: +2.2% on y, growing with
+    // y). The alignment above only sizes the DMA buffer, the resized content is placed at the top-left
+    // corner and the remaining area stays black, exactly like the CPU backend does.
     int resized_w = static_cast<int>(src_width * scale);
     int resized_h = static_cast<int>(src_height * scale);
-
-    // Ensure scaled dimensions are multiples of 4
-    resized_w = (resized_w + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_
-    resized_h = (resized_h + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_
-
+    if (resized_w < 1) {
+        resized_w = 1;
+    }
+    if (resized_h < 1) {
+        resized_h = 1;
+    }
     int aligned_src_width = (src_width + aligned_width_ - 1) & ~(aligned_width_ - 1);  // Round up to nearest multiple of aligned_width_
 
     // 1. Get source buffer

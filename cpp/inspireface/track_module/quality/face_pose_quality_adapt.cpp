@@ -15,8 +15,14 @@ FacePoseQualityAdaptResult FacePoseQualityAdapt::operator()(const inspirecv::Ima
     AnyTensorOutputs outputs;
     if (img.Width() != INPUT_WIDTH || img.Height() != INPUT_HEIGHT) {
         uint8_t* resized_data = nullptr;
-        m_processor_->Resize(img.Data(), img.Width(), img.Height(), img.Channels(), &resized_data, INPUT_WIDTH, INPUT_HEIGHT);
-        auto resized = inspirecv::Image::Create(INPUT_WIDTH, INPUT_HEIGHT, img.Channels(), resized_data, false);
+        auto ret = m_processor_->Resize(img.Data(), img.Width(), img.Height(), img.Channels(), &resized_data, INPUT_WIDTH, INPUT_HEIGHT);
+        inspirecv::Image resized;
+        if (ret == -1) {
+            // The backend refused the resize (e.g. RGA minimum width): fall back to the CPU.
+            resized = img.Resize(INPUT_WIDTH, INPUT_HEIGHT);
+        } else {
+            resized = inspirecv::Image::Create(INPUT_WIDTH, INPUT_HEIGHT, img.Channels(), resized_data, false);
+        }
         Forward(resized, outputs);
     } else {
         Forward(img, outputs);

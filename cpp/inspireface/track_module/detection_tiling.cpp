@@ -690,10 +690,6 @@ FaceLocList DetectionTilingModule::Detect(inspirecv::FrameProcess& process, Face
         diff_reference_.swap(current);
         diff_reference_width_ = diff_image.Width();
         diff_reference_height_ = diff_image.Height();
-        if (full_coverage) {
-            has_full_detection_ = true;
-            last_full_detection_ = now;
-        }
     }
     const int32_t coarse_interval = std::max(1, config_.coarse_detect_interval_frames);
     const bool coarse_due = full_coverage || frame_index_ % coarse_interval == 0;
@@ -820,6 +816,10 @@ FaceLocList DetectionTilingModule::Detect(inspirecv::FrameProcess& process, Face
     }
     MergeNms(merged, 0.4f);
     UpdateScaleStates(merged, fixed_tasks);
+    if (config_.enable_frame_diff && full_coverage) {
+        has_full_detection_ = true;
+        last_full_detection_ = std::chrono::steady_clock::now();
+    }
     return merged;
 }
 

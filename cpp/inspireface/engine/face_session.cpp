@@ -16,7 +16,7 @@ namespace inspire {
 FaceSession::FaceSession() = default;
 
 int32_t FaceSession::Configuration(DetectModuleMode detect_mode, int32_t max_detect_face, CustomPipelineParameter param, int32_t detect_level_px,
-                                   int32_t track_by_detect_mode_fps) {
+                                   int32_t track_by_detect_mode_fps, const DetectionTileConfig* tile_config) {
     m_detect_mode_ = detect_mode;
     m_max_detect_face_ = max_detect_face;
     m_parameter_ = param;
@@ -28,6 +28,10 @@ int32_t FaceSession::Configuration(DetectModuleMode detect_mode, int32_t max_det
     }
 
     m_face_track_ = std::make_shared<FaceTrackModule>(m_detect_mode_, m_max_detect_face_, 20, 192, detect_level_px, track_by_detect_mode_fps, false);
+    auto tile_ret = m_face_track_->ConfigureDetectionTiling(tile_config);
+    if (tile_ret != HSUCCEED) {
+        return tile_ret;
+    }
     m_face_track_->Configuration(INSPIREFACE_CONTEXT->getMArchive(), "", m_parameter_.enable_face_pose || m_parameter_.enable_face_quality);
     // SetDetectMode(m_detect_mode_);
 
@@ -471,6 +475,9 @@ void FaceSession::SetLightTrackConfidenceThreshold(float value) {
 }
 
 int32_t FaceSession::SetTrackPreviewSize(const int32_t preview_size) {
+    if (m_face_track_->IsDetectionTilingEnabled()) {
+        return HERR_INVALID_PARAM;
+    }
     m_face_track_->SetTrackPreviewSize(preview_size);
     return HSUCCEED;
 }

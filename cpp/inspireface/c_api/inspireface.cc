@@ -421,6 +421,117 @@ HResult HFQuerySupportedPixelLevelsForFaceDetection(PHFFaceDetectPixelList pixel
     return HSUCCEED;
 }
 
+HResult HFInitFaceDetectTileConfig(PHFFaceDetectTileConfig config) {
+    if (config == nullptr) {
+        return HERR_INVALID_PARAM;
+    }
+    *config = HFFaceDetectTileConfig{};
+    config->struct_size = sizeof(HFFaceDetectTileConfig);
+    config->version = HF_FACE_DETECT_TILE_CONFIG_VERSION_1;
+    config->mode = HF_FACE_DETECT_TILE_DISABLED;
+    config->max_detect_width = 1280;
+    config->max_detect_height = 1200;
+    config->tile_overlap_x_pct = 40;
+    config->tile_overlap_y_pct = 25;
+    config->max_aspect = 1.2f;
+    config->detect_workers = 1;
+    config->enable_coarse_lane = HF_STATUS_ENABLE;
+    config->coarse_min_face_pct = 100;
+    config->coarse_detect_interval_frames = 1;
+    config->diff_width = 320;
+    config->diff_block_size = 16;
+    config->full_detect_interval_ms = 2000;
+    config->active_roi_ttl_ms = 1000;
+    config->scene_change_ratio_pct = 60;
+    config->max_motion_area_pct = 50;
+    config->adaptive_min_tile_size = 512;
+    config->adaptive_max_tile_size = 2048;
+    config->scale_cooldown_ms = 2000;
+    config->max_dynamic_rois = 32;
+    config->max_roi_upscale_x100 = 200;
+    config->mosaic_gutter_px = 8;
+    config->max_tiles_per_frame = 128;
+    config->max_mosaic_canvases = 8;
+    return HSUCCEED;
+}
+
+static DetectionTileConfig ToDetectionTileConfig(const HFFaceDetectTileConfig& config) {
+    DetectionTileConfig result;
+    result.mode = static_cast<DetectionTileMode>(config.mode);
+    result.tile_width = config.tile_width;
+    result.tile_height = config.tile_height;
+    result.max_detect_width = config.max_detect_width;
+    result.max_detect_height = config.max_detect_height;
+    result.tile_overlap_x_pct = config.tile_overlap_x_pct;
+    result.tile_overlap_y_pct = config.tile_overlap_y_pct;
+    result.max_aspect = config.max_aspect;
+    result.detect_workers = config.detect_workers;
+    result.enable_coarse_lane = config.enable_coarse_lane != HF_STATUS_DISABLE;
+    result.coarse_min_face_pct = config.coarse_min_face_pct;
+    result.coarse_detect_interval_frames = config.coarse_detect_interval_frames;
+    result.enable_frame_diff = config.enable_frame_diff != HF_STATUS_DISABLE;
+    result.diff_width = config.diff_width;
+    result.diff_block_size = config.diff_block_size;
+    result.full_detect_interval_ms = config.full_detect_interval_ms;
+    result.active_roi_ttl_ms = config.active_roi_ttl_ms;
+    result.scene_change_ratio_pct = config.scene_change_ratio_pct;
+    result.max_motion_area_pct = config.max_motion_area_pct;
+    result.enable_adaptive_scale = config.enable_adaptive_scale != HF_STATUS_DISABLE;
+    result.adaptive_min_tile_size = config.adaptive_min_tile_size;
+    result.adaptive_max_tile_size = config.adaptive_max_tile_size;
+    result.scale_cooldown_ms = config.scale_cooldown_ms;
+    result.max_dynamic_rois = config.max_dynamic_rois;
+    result.max_roi_upscale_x100 = config.max_roi_upscale_x100;
+    result.mosaic_gutter_px = config.mosaic_gutter_px;
+    result.max_tiles_per_frame = config.max_tiles_per_frame;
+    result.max_mosaic_canvases = config.max_mosaic_canvases;
+    return result;
+}
+
+HResult HFCreateInspireFaceSessionEx(HFSessionCustomParameter parameter, HFDetectMode detectMode, HInt32 maxDetectFaceNum, HInt32 detectPixelLevel,
+                                     HInt32 trackByDetectModeFPS, const HFFaceDetectTileConfig* tileConfig, PHFSession handle) {
+    if (handle == nullptr) {
+        return HERR_INVALID_PARAM;
+    }
+    *handle = nullptr;
+    if (tileConfig != nullptr &&
+        (tileConfig->struct_size != sizeof(HFFaceDetectTileConfig) || tileConfig->version != HF_FACE_DETECT_TILE_CONFIG_VERSION_1)) {
+        return HERR_INVALID_PARAM;
+    }
+    inspire::ContextCustomParameter param;
+    param.enable_mask_detect = parameter.enable_mask_detect;
+    param.enable_liveness = parameter.enable_liveness;
+    param.enable_face_quality = parameter.enable_face_quality;
+    param.enable_interaction_liveness = parameter.enable_interaction_liveness;
+    param.enable_ir_liveness = parameter.enable_ir_liveness;
+    param.enable_recognition = parameter.enable_recognition;
+    param.enable_face_attribute = parameter.enable_face_attribute;
+    param.enable_face_pose = parameter.enable_face_pose;
+    param.enable_face_emotion = parameter.enable_face_emotion;
+    inspire::DetectModuleMode detMode = inspire::DETECT_MODE_ALWAYS_DETECT;
+    if (detectMode == HF_DETECT_MODE_LIGHT_TRACK) {
+        detMode = inspire::DETECT_MODE_LIGHT_TRACK;
+    } else if (detectMode == HF_DETECT_MODE_TRACK_BY_DETECTION) {
+        detMode = inspire::DETECT_MODE_TRACK_BY_DETECT;
+    }
+    DetectionTileConfig converted;
+    const DetectionTileConfig* converted_ptr = nullptr;
+    if (tileConfig != nullptr) {
+        converted = ToDetectionTileConfig(*tileConfig);
+        converted_ptr = &converted;
+    }
+
+    HF_FaceAlgorithmSession* ctx = new HF_FaceAlgorithmSession();
+    auto ret = ctx->impl.Configuration(detMode, maxDetectFaceNum, param, detectPixelLevel, trackByDetectModeFPS, converted_ptr);
+    if (ret != HSUCCEED) {
+        delete ctx;
+    } else {
+        *handle = ctx;
+        RESOURCE_MANAGE->createSession((long)*handle);
+    }
+    return ret;
+}
+
 HResult HFCreateInspireFaceSession(HFSessionCustomParameter parameter, HFDetectMode detectMode, HInt32 maxDetectFaceNum, HInt32 detectPixelLevel,
                                    HInt32 trackByDetectModeFPS, PHFSession handle) {
     inspire::ContextCustomParameter param;

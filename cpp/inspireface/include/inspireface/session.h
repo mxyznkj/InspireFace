@@ -33,6 +33,9 @@ public:
     static Session Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px = -1,
                           int32_t track_by_detect_mode_fps = -1);
 
+    static Session Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px,
+                          int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config);
+
     /**
      * @brief Create a new session pointer with the given parameters.
      * @param detect_mode The mode of face detection.
@@ -45,6 +48,11 @@ public:
     static Session* CreatePtr(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param,
                               int32_t detect_level_px = -1, int32_t track_by_detect_mode_fps = -1) {
         return new Session(Create(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps));
+    }
+
+    static Session* CreatePtr(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param,
+                              int32_t detect_level_px, int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config) {
+        return new Session(Create(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, tile_config));
     }
 
     /**
@@ -65,7 +73,7 @@ public:
     void SetLightTrackConfidenceThreshold(float value);
 
     /**
-     * @brief Set the track preview size.
+     * @brief Set the track preview size. Returns HERR_INVALID_PARAM when tiled detection is enabled.
      * @param preview_size The preview size.
      */
     void SetTrackPreviewSize(int32_t preview_size);

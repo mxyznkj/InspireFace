@@ -14,6 +14,7 @@
 #include "quality/face_pose_quality_adapt.h"
 #include "middleware/model_archive/inspire_archive.h"
 #include "tracker_optional/bytetrack/BYTETracker.h"
+#include "detection_tiling.h"
 #include <data_type.h>
 #include "landmark/landmark_param.h"
 
@@ -65,6 +66,10 @@ public:
      */
     int32_t GetTrackPreviewSize() const;
 
+    int32_t ConfigureDetectionTiling(const DetectionTileConfig* config);
+
+    bool IsDetectionTilingEnabled() const;
+
 private:
     /**
      * @brief Predicts sparse landmarks for a cropped face image.
@@ -109,7 +114,9 @@ private:
      * @param input Image in which faces are to be detected.
      * @param scale Scale factor for image processing.
      */
-    void DetectFace(const inspirecv::Image &input, float scale);
+    void RunDetection(inspirecv::FrameProcess &image);
+
+    void ProcessDetectedFaces(const FaceLocList &boxes, float scale);
 
     /**
      * @brief Initializes the landmark model.
@@ -213,6 +220,7 @@ public:
 private:
     const int max_detected_faces_;                     ///< Maximum number of faces to detect.
     std::vector<FaceObjectInternal> candidate_faces_;  ///< Vector of candidate FaceObjects for tracking.
+    std::vector<inspirecv::Rect2f> previous_tracking_rects_;
     int detection_index_;                              ///< Current detection index.
     int detection_interval_;                           ///< Interval between detections.
     int tracking_idx_;                                 ///< Current tracking index.
@@ -231,6 +239,7 @@ private:
     std::shared_ptr<FacePoseQualityAdapt> m_face_quality_;  ///< Shared pointer to the face pose quality assessor.
 
     std::shared_ptr<BYTETracker> m_TbD_tracker_;  ///< Shared pointer to the Bytetrack.
+    std::shared_ptr<DetectionTilingModule> m_detection_tiling_;
     int m_dynamic_detection_input_level_ = -1;    ///< Detector size class for dynamic input.
 
     float m_crop_extensive_ratio_ = 1.8f;  ///< Crop extensive ratio

@@ -10,8 +10,8 @@ public:
     Impl() : m_face_session_(std::make_unique<FaceSession>()) {}
 
     int32_t Configure(DetectModuleMode detect_mode, int32_t max_detect_face, CustomPipelineParameter param, int32_t detect_level_px,
-                      int32_t track_by_detect_mode_fps) {
-        return m_face_session_->Configuration(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps);
+                      int32_t track_by_detect_mode_fps, const DetectionTileConfig* tile_config = nullptr) {
+        return m_face_session_->Configuration(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, tile_config);
     }
 
     void ClearTrackingFace() {
@@ -209,6 +209,13 @@ Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, c
                         int32_t track_by_detect_mode_fps) {
     Session session;
     session.pImpl->Configure(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps);
+    return session;
+}
+
+Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px,
+                        int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config) {
+    Session session;
+    session.pImpl->Configure(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, &tile_config);
     return session;
 }
 

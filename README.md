@@ -340,6 +340,7 @@ cmake -S 3rdparty/MNN -B build/mnn-cuda \
 
 cmake --build build/mnn-cuda -j4
 cmake --install build/mnn-cuda
+cmake -E copy build/mnn-cuda/source/backend/cuda/libMNN_Cuda_Main.so build/mnn-cuda/install/lib/
 ```
 
 Build and install InspireFace against the CUDA-enabled MNN package:

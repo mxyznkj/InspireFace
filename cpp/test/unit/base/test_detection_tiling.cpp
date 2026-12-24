@@ -1,5 +1,8 @@
 #include <algorithm>
+#include <stdexcept>
+#include <vector>
 #include "settings/test_settings.h"
+#include "middleware/thread/task_thread_pool.h"
 #include "track_module/detection_tiling.h"
 
 using namespace inspire;
@@ -29,6 +32,29 @@ void CheckFullCoverage(const std::vector<DetectionTileTask>& tasks, int32_t widt
 }
 
 }  // namespace
+
+TEST_CASE("test_TaskThreadPoolParallelFor", "[detection_tiling]") {
+    REQUIRE(TaskThreadPool::SetConfiguredThreadCount(2) == 0);
+    auto pool = TaskThreadPool::Instance();
+    REQUIRE(pool != nullptr);
+    CHECK(pool->Size() == 2);
+    CHECK_FALSE(pool->IsWorkerThread());
+
+    std::vector<int32_t> values(100, 0);
+    pool->ParallelFor(values.size(), 4, [&](size_t index) { values[index] = static_cast<int32_t>(index); });
+    for (size_t index = 0; index < values.size(); ++index) {
+        CHECK(values[index] == static_cast<int32_t>(index));
+    }
+
+    CHECK_THROWS(pool->ParallelFor(4, 2, [](size_t index) {
+        if (index == 1) {
+            throw std::runtime_error("expected test exception");
+        }
+    }));
+
+    TaskThreadPool::Shutdown();
+    REQUIRE(TaskThreadPool::SetConfiguredThreadCount(0) == 0);
+}
 
 TEST_CASE("test_DetectionTilingEdgeGeometry", "[detection_tiling]") {
     DetectionTileConfig config;

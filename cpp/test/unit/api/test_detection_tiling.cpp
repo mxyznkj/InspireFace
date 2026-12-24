@@ -21,6 +21,17 @@ static TilingFaceGeometry GetTilingFaceGeometry(HFSession session, const inspire
     return geometry;
 }
 
+TEST_CASE("test_DetectionThreadPoolConfig", "[detection_tiling]") {
+    HInt32 thread_count = 0;
+    REQUIRE(HFGetDetectionThreadPoolSize(&thread_count) == HSUCCEED);
+    CHECK(thread_count > 0);
+    REQUIRE(HFSetDetectionThreadPoolSize(2) == HSUCCEED);
+    REQUIRE(HFGetDetectionThreadPoolSize(&thread_count) == HSUCCEED);
+    CHECK(thread_count == 2);
+    CHECK(HFSetDetectionThreadPoolSize(257) == HERR_INVALID_PARAM);
+    REQUIRE(HFSetDetectionThreadPoolSize(0) == HSUCCEED);
+}
+
 TEST_CASE("test_FaceDetectTileConfig", "[detection_tiling]") {
     HFFaceDetectTileConfig config;
     REQUIRE(HFInitFaceDetectTileConfig(&config) == HSUCCEED);
@@ -31,12 +42,12 @@ TEST_CASE("test_FaceDetectTileConfig", "[detection_tiling]") {
     CHECK(config.max_detect_height == 1200);
     CHECK(config.tile_overlap_x_pct == 40);
     CHECK(config.tile_overlap_y_pct == 25);
-    CHECK(config.detect_workers == 1);
+    CHECK(config.detect_workers == 0);
 
     HFSessionCustomParameter parameter = {0};
     HFSession session = nullptr;
     config.mode = HF_FACE_DETECT_TILE_FIXED_GRID;
-    config.detect_workers = 2;
+    config.detect_workers = 257;
     CHECK(HFCreateInspireFaceSessionEx(parameter, HF_DETECT_MODE_ALWAYS_DETECT, 3, 320, -1, &config, &session) == HERR_INVALID_PARAM);
     CHECK(session == nullptr);
 
@@ -219,4 +230,47 @@ TEST_CASE("test_FaceDetectDynamicMosaic640", "[detection_tiling]") {
     REQUIRE(CompareTwoFaces(session, image, image, similarity));
     CHECK(similarity > 0.95f);
     REQUIRE(HFReleaseInspireFaceSession(session) == HSUCCEED);
+}
+
+TEST_CASE("test_FaceDetectTileParallelMatchesSerial", "[detection_tiling]") {
+    auto image = inspirecv::Image::Create(GET_DATA("data/bulk/yifei.jpg"));
+    REQUIRE_FALSE(image.Empty());
+
+    HFFaceDetectTileConfig config;
+    REQUIRE(HFInitFaceDetectTileConfig(&config) == HSUCCEED);
+    config.mode = HF_FACE_DETECT_TILE_FIXED_GRID;
+    config.tile_width = 600;
+    config.tile_height = image.Height();
+    config.tile_overlap_x_pct = 40;
+    config.tile_overlap_y_pct = 0;
+    config.enable_coarse_lane = HF_STATUS_DISABLE;
+
+    HFSessionCustomParameter parameter = {0};
+    config.detect_workers = 1;
+    HFSession serial_session = nullptr;
+    REQUIRE(HFCreateInspireFaceSessionEx(parameter, HF_DETECT_MODE_ALWAYS_DETECT, 10, 640, -1, &config, &serial_session) == HSUCCEED);
+    const auto serial_geometry = GetTilingFaceGeometry(serial_session, image);
+    REQUIRE(HFReleaseInspireFaceSession(serial_session) == HSUCCEED);
+
+    config.detect_workers = 4;
+    HFSession parallel_session = nullptr;
+    REQUIRE(HFCreateInspireFaceSessionEx(parameter, HF_DETECT_MODE_ALWAYS_DETECT, 10, 640, -1, &config, &parallel_session) == HSUCCEED);
+    const auto parallel_geometry = GetTilingFaceGeometry(parallel_session, image);
+    REQUIRE(HFReleaseInspireFaceSession(parallel_session) == HSUCCEED);
+
+    const int left = std::max(serial_geometry.rect.x, parallel_geometry.rect.x);
+    const int top = std::max(serial_geometry.rect.y, parallel_geometry.rect.y);
+    const int right = std::min(serial_geometry.rect.x + serial_geometry.rect.width, parallel_geometry.rect.x + parallel_geometry.rect.width);
+    const int bottom = std::min(serial_geometry.rect.y + serial_geometry.rect.height, parallel_geometry.rect.y + parallel_geometry.rect.height);
+    const float intersection = right > left && bottom > top ? static_cast<float>((right - left) * (bottom - top)) : 0.0f;
+    const float serial_area = static_cast<float>(serial_geometry.rect.width * serial_geometry.rect.height);
+    const float parallel_area = static_cast<float>(parallel_geometry.rect.width * parallel_geometry.rect.height);
+    REQUIRE(serial_area > 0.0f);
+    REQUIRE(parallel_area > 0.0f);
+    CHECK(intersection / (serial_area + parallel_area - intersection) > 0.98f);
+
+    for (int index = 0; index < 5; ++index) {
+        CHECK(std::fabs(serial_geometry.points[index].x - parallel_geometry.points[index].x) < 1.0f);
+        CHECK(std::fabs(serial_geometry.points[index].y - parallel_geometry.points[index].y) < 1.0f);
+    }
 }

@@ -2,6 +2,7 @@
 #include "session.h"
 #include "engine/face_session.h"
 #include "recognition_module/dest_const.h"
+#include "middleware/thread/task_thread_pool.h"
 
 namespace inspire {
 
@@ -318,6 +319,18 @@ std::vector<FaceAttributeResult> Session::GetFaceAttributeResult() {
 
 std::vector<FaceEmotionResult> Session::GetFaceEmotionResult() {
     return pImpl->GetFaceEmotionResult();
+}
+
+int32_t SetDetectionThreadPoolSize(int32_t thread_count) {
+    return TaskThreadPool::SetConfiguredThreadCount(thread_count) == 0 ? HSUCCEED : HERR_INVALID_PARAM;
+}
+
+int32_t GetDetectionThreadPoolSize(int32_t* thread_count) {
+    if (thread_count == nullptr) {
+        return HERR_INVALID_PARAM;
+    }
+    *thread_count = TaskThreadPool::GetActiveThreadCount();
+    return HSUCCEED;
 }
 
 }  // namespace inspire

@@ -1,10 +1,14 @@
 #include "detection_tiling.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <set>
+#include "middleware/thread/task_thread_pool.h"
 #include "middleware/utils.h"
+#include "log.h"
 
 namespace inspire {
 namespace {
@@ -307,7 +311,10 @@ std::vector<DetectionTileTask> ScheduleDetectionTasks(const std::vector<Detectio
     return scheduled;
 }
 
-DetectionTilingModule::DetectionTilingModule(const DetectionTileConfig& config) : config_(config) {}
+DetectionTilingModule::DetectionTilingModule(const DetectionTileConfig& config) : config_(config) {
+    static std::atomic<size_t> next_affinity_offset{0};
+    parallel_affinity_offset_ = next_affinity_offset.fetch_add(1);
+}
 
 const DetectionTileConfig& DetectionTilingModule::GetConfig() const {
     return config_;
@@ -596,7 +603,8 @@ void DetectionTilingModule::UpdateScaleStates(const FaceLocList& faces, const st
 
 FaceLocList DetectionTilingModule::Detect(inspirecv::FrameProcess& process, FaceDetectAdapt& detector,
                                           const std::vector<inspirecv::Rect2f>& mask_rects,
-                                          const std::vector<inspirecv::Rect2f>& activity_rects) {
+                                          const std::vector<inspirecv::Rect2f>& activity_rects,
+                                          const ThreadLocalDetectorSpec* parallel_spec) {
     const int32_t source_width = process.GetWidth();
     const int32_t source_height = process.GetHeight();
     const bool swap_dimensions = process.getRotationMode() == inspirecv::ROTATION_90 || process.getRotationMode() == inspirecv::ROTATION_270;
@@ -772,46 +780,136 @@ FaceLocList DetectionTilingModule::Detect(inspirecv::FrameProcess& process, Face
             canvas_indices.insert(task.canvas_index);
         }
     }
-    for (const int32_t canvas_index : canvas_indices) {
-        auto canvas = inspirecv::Image::Create(detector.GetInputSize(), detector.GetInputSize(), 3);
-        canvas.Fill(inspirecv::Rect2i::Create(0, 0, canvas.Width(), canvas.Height()), {0, 0, 0});
-        for (const auto& task : tasks) {
-            if (task.canvas_index != canvas_index) {
-                continue;
-            }
-            auto tile = extract_image(task.source_rect, task.canvas_rect.GetWidth(), task.canvas_rect.GetHeight());
-            if (!mask_rects.empty()) {
-                MaskTrackingRegions(tile, task.source_rect, mask_rects);
-            }
-            for (int32_t row = 0; row < task.canvas_rect.GetHeight(); ++row) {
-                auto* destination = (uint8_t*)canvas.Data() +
-                                    (static_cast<size_t>(task.canvas_rect.GetY() + row) * canvas.Width() + task.canvas_rect.GetX()) *
-                                      canvas.Channels();
-                const auto* source = tile.Data() + static_cast<size_t>(row) * tile.Width() * tile.Channels();
-                std::memcpy(destination, source, static_cast<size_t>(tile.Width()) * tile.Channels());
-            }
-        }
-        const auto detections = detector(canvas);
-        for (const auto& face : detections) {
+
+    const auto run_serial_detection = [&]() {
+        for (const int32_t canvas_index : canvas_indices) {
+            auto canvas = inspirecv::Image::Create(detector.GetInputSize(), detector.GetInputSize(), 3);
+            canvas.Fill(inspirecv::Rect2i::Create(0, 0, canvas.Width(), canvas.Height()), {0, 0, 0});
             for (const auto& task : tasks) {
-                if (task.canvas_index == canvas_index) {
-                    append_face(face, task, true);
+                if (task.canvas_index != canvas_index) {
+                    continue;
+                }
+                auto tile = extract_image(task.source_rect, task.canvas_rect.GetWidth(), task.canvas_rect.GetHeight());
+                if (!mask_rects.empty()) {
+                    MaskTrackingRegions(tile, task.source_rect, mask_rects);
+                }
+                for (int32_t row = 0; row < task.canvas_rect.GetHeight(); ++row) {
+                    auto* destination = (uint8_t*)canvas.Data() +
+                                        (static_cast<size_t>(task.canvas_rect.GetY() + row) * canvas.Width() + task.canvas_rect.GetX()) *
+                                          canvas.Channels();
+                    const auto* source = tile.Data() + static_cast<size_t>(row) * tile.Width() * tile.Channels();
+                    std::memcpy(destination, source, static_cast<size_t>(tile.Width()) * tile.Channels());
+                }
+            }
+            const auto detections = detector(canvas);
+            for (const auto& face : detections) {
+                for (const auto& task : tasks) {
+                    if (task.canvas_index == canvas_index) {
+                        append_face(face, task, true);
+                    }
                 }
             }
         }
-    }
 
-    for (const auto& task : tasks) {
-        if (task.canvas_index >= 0 || (task.coarse && !coarse_due)) {
-            continue;
+        for (const auto& task : tasks) {
+            if (task.canvas_index >= 0 || (task.coarse && !coarse_due)) {
+                continue;
+            }
+            auto tile = extract_image(task.source_rect, task.source_rect.GetWidth(), task.source_rect.GetHeight());
+            if (!mask_rects.empty()) {
+                MaskTrackingRegions(tile, task.source_rect, mask_rects);
+            }
+            const auto detections = detector(tile);
+            for (const auto& face : detections) {
+                append_face(face, task, false);
+            }
         }
-        auto tile = extract_image(task.source_rect, task.source_rect.GetWidth(), task.source_rect.GetHeight());
-        if (!mask_rects.empty()) {
-            MaskTrackingRegions(tile, task.source_rect, mask_rects);
-        }
-        const auto detections = detector(tile);
-        for (const auto& face : detections) {
-            append_face(face, task, false);
+    };
+
+    const int32_t requested_workers =
+      config_.detect_workers == 0 ? std::min(TaskThreadPool::GetConfiguredThreadCount(), 4) : config_.detect_workers;
+    size_t effective_workers = static_cast<size_t>(std::max(1, requested_workers));
+    effective_workers = std::min(effective_workers, tasks.size());
+    const bool use_parallel = parallel_spec != nullptr && effective_workers > 1;
+
+    if (!use_parallel) {
+        run_serial_detection();
+    } else {
+        try {
+            std::vector<int32_t> canvas_order(canvas_indices.begin(), canvas_indices.end());
+            std::map<int32_t, inspirecv::Image> canvas_images;
+            for (const int32_t canvas_index : canvas_order) {
+                auto canvas = inspirecv::Image::Create(detector.GetInputSize(), detector.GetInputSize(), 3);
+                canvas.Fill(inspirecv::Rect2i::Create(0, 0, canvas.Width(), canvas.Height()), {0, 0, 0});
+                for (const auto& task : tasks) {
+                    if (task.canvas_index != canvas_index) {
+                        continue;
+                    }
+                    auto tile = extract_image(task.source_rect, task.canvas_rect.GetWidth(), task.canvas_rect.GetHeight());
+                    if (!mask_rects.empty()) {
+                        MaskTrackingRegions(tile, task.source_rect, mask_rects);
+                    }
+                    for (int32_t row = 0; row < task.canvas_rect.GetHeight(); ++row) {
+                        auto* destination = (uint8_t*)canvas.Data() +
+                                            (static_cast<size_t>(task.canvas_rect.GetY() + row) * canvas.Width() + task.canvas_rect.GetX()) *
+                                              canvas.Channels();
+                        const auto* source = tile.Data() + static_cast<size_t>(row) * tile.Width() * tile.Channels();
+                        std::memcpy(destination, source, static_cast<size_t>(tile.Width()) * tile.Channels());
+                    }
+                }
+                canvas_images.emplace(canvas_index, std::move(canvas));
+            }
+
+            std::vector<size_t> tile_task_indices;
+            tile_task_indices.reserve(tasks.size());
+            for (size_t index = 0; index < tasks.size(); ++index) {
+                const auto& task = tasks[index];
+                if (task.canvas_index < 0 && (!task.coarse || coarse_due)) {
+                    tile_task_indices.push_back(index);
+                }
+            }
+
+            const size_t canvas_job_count = canvas_order.size();
+            const size_t job_count = canvas_job_count + tile_task_indices.size();
+            std::vector<FaceLocList> job_faces(job_count);
+            TaskThreadPool::Instance()->ParallelFor(job_count, effective_workers, [&](size_t job_index) {
+                if (job_index < canvas_job_count) {
+                    const int32_t canvas_index = canvas_order[job_index];
+                    auto& worker_detector = ThreadLocalDetectorCache::Acquire(*parallel_spec);
+                    job_faces[job_index] = worker_detector(canvas_images.at(canvas_index));
+                    return;
+                }
+                const size_t tile_job_index = job_index - canvas_job_count;
+                const size_t task_index = tile_task_indices[tile_job_index];
+                const auto& task = tasks[task_index];
+                auto tile = extract_image(task.source_rect, task.source_rect.GetWidth(), task.source_rect.GetHeight());
+                if (!mask_rects.empty()) {
+                    MaskTrackingRegions(tile, task.source_rect, mask_rects);
+                }
+                auto& worker_detector = ThreadLocalDetectorCache::Acquire(*parallel_spec);
+                job_faces[job_index] = worker_detector(tile);
+            }, parallel_affinity_offset_);
+
+            for (size_t job_index = 0; job_index < canvas_job_count; ++job_index) {
+                const int32_t canvas_index = canvas_order[job_index];
+                for (const auto& face : job_faces[job_index]) {
+                    for (const auto& task : tasks) {
+                        if (task.canvas_index == canvas_index) {
+                            append_face(face, task, true);
+                        }
+                    }
+                }
+            }
+            for (size_t tile_job_index = 0; tile_job_index < tile_task_indices.size(); ++tile_job_index) {
+                const size_t job_index = canvas_job_count + tile_job_index;
+                const auto& task = tasks[tile_task_indices[tile_job_index]];
+                for (const auto& face : job_faces[job_index]) {
+                    append_face(face, task, false);
+                }
+            }
+        } catch (...) {
+            INSPIRE_LOGE("Parallel tiled detection failed; falling back to the primary detector");
+            run_serial_detection();
         }
     }
     MergeNms(merged, 0.4f);

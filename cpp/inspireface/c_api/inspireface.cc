@@ -12,6 +12,7 @@
 #include "runtime_module/resource_manage.h"
 #include "similarity_converter.h"
 #include "middleware/inference_wrapper/inference_wrapper.h"
+#include "middleware/thread/task_thread_pool.h"
 #if defined(ISF_ENABLE_TENSORRT)
 #include "cuda_toolkit.h"
 #endif
@@ -434,7 +435,7 @@ HResult HFInitFaceDetectTileConfig(PHFFaceDetectTileConfig config) {
     config->tile_overlap_x_pct = 40;
     config->tile_overlap_y_pct = 25;
     config->max_aspect = 1.2f;
-    config->detect_workers = 1;
+    config->detect_workers = 0;
     config->enable_coarse_lane = HF_STATUS_ENABLE;
     config->coarse_min_face_pct = 100;
     config->coarse_detect_interval_frames = 1;
@@ -621,12 +622,34 @@ HResult HFLaunchInspireFace(HPath resourcePath) {
     return INSPIREFACE_CONTEXT->Load(resourcePath);
 }
 
+HResult HFSetDetectionThreadPoolSize(HInt32 thread_count) {
+    const int32_t status = TaskThreadPool::SetConfiguredThreadCount(thread_count);
+    if (status == 1) {
+        return HERR_INVALID_PARAM;
+    }
+    if (status != 0) {
+        INSPIRE_LOGE("The detection thread pool has already started.");
+        return HERR_INVALID_PARAM;
+    }
+    return HSUCCEED;
+}
+
+HResult HFGetDetectionThreadPoolSize(HPInt32 thread_count) {
+    if (thread_count == nullptr) {
+        return HERR_INVALID_PARAM;
+    }
+    *thread_count = TaskThreadPool::GetActiveThreadCount();
+    return HSUCCEED;
+}
+
 HResult HFReloadInspireFace(HPath resourcePath) {
+    TaskThreadPool::Shutdown();
     std::string path(resourcePath);
     return INSPIREFACE_CONTEXT->Reload(resourcePath);
 }
 
 HResult HFTerminateInspireFace() {
+    TaskThreadPool::Shutdown();
     INSPIREFACE_CONTEXT->Unload();
     return HSUCCEED;
 }

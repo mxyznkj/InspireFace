@@ -317,6 +317,22 @@ HYPER_CAPI_EXPORT extern HResult HFImageBitmapShow(HFImageBitmap handle, HString
  ************************************************************************/
 
 /**
+ * @brief Configure the global tiled-detection thread pool before it starts.
+ * Passing 0 restores the default, which is the number of logical CPU cores (minimum 4).
+ * The pool starts on the first parallel tiled detection and cannot be resized afterwards.
+ * @param thread_count Number of pool threads, 0 for automatic, or 1-256.
+ * @return HResult indicating the success or failure of the operation.
+ */
+HYPER_CAPI_EXPORT extern HResult HFSetDetectionThreadPoolSize(HInt32 thread_count);
+
+/**
+ * @brief Query the configured or active tiled-detection thread pool size.
+ * @param thread_count Output thread count.
+ * @return HResult indicating the success or failure of the operation.
+ */
+HYPER_CAPI_EXPORT extern HResult HFGetDetectionThreadPoolSize(HPInt32 thread_count);
+
+/**
  * @brief Launch InspireFace SDK
  * Start the InspireFace SDK at the initialization stage of your program, as it is global and
  * designed to be used only once. It serves as a prerequisite for other function interfaces, so it
@@ -523,7 +539,7 @@ typedef struct HFFaceDetectTileConfig {
     HInt32 tile_overlap_x_pct;               ///< Horizontal overlap percentage, 0-90.
     HInt32 tile_overlap_y_pct;               ///< Vertical overlap percentage, 0-90.
     HFloat max_aspect;                       ///< Maximum tile aspect ratio, 0 = unconstrained.
-    HInt32 detect_workers;                   ///< Detector worker count; version 1 accepts 1.
+    HInt32 detect_workers;                   ///< Max concurrent tasks: 0=auto (min(pool,4)), 1=serial, 2-256=explicit cap.
     HInt32 enable_coarse_lane;               ///< Enable the full-frame large-face lane for grids larger than two tiles.
     HInt32 coarse_min_face_pct;              ///< Coarse-lane threshold as a percentage of tile short side, 1-100.
     HInt32 coarse_detect_interval_frames;    ///< Frames between coarse-lane calls.

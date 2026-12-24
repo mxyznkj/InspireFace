@@ -385,7 +385,8 @@ void FaceTrackModule::RunDetection(inspirecv::FrameProcess &image) {
             activity_rects.push_back(inspirecv::MinBoundingRect(transformed));
         }
         m_debug_preview_image_size_ = m_face_detector_->GetInputSize();
-        const auto boxes = m_detection_tiling_->Detect(image, *m_face_detector_, mask_rects, activity_rects);
+        const auto boxes = m_detection_tiling_->Detect(image, *m_face_detector_, mask_rects, activity_rects,
+                                                       m_parallel_detector_spec_ready_ ? &m_parallel_detector_spec_ : nullptr);
         ProcessDetectedFaces(boxes, 1.0f);
         return;
     }
@@ -542,6 +543,13 @@ int FaceTrackModule::InitDetectModel(InspireModel &model) {
     std::vector<int> input_size;
     input_size = model.Config().get<std::vector<int>>("input_size");
 
+    m_parallel_detector_spec_.model = model;
+    m_parallel_detector_spec_.input_size = input_size[0];
+    m_parallel_detector_spec_.cache_key = MakeThreadLocalDetectorCacheKey(model, input_size[0]);
+    m_parallel_detector_spec_.cls_threshold = m_detect_cls_threshold_;
+    m_parallel_detector_spec_.nms_threshold = m_detect_nms_threshold_;
+    m_parallel_detector_spec_ready_ = true;
+
     m_face_detector_ = std::make_shared<FaceDetectAdapt>(input_size[0]);
     auto ret = m_face_detector_->LoadData(model, model.modelType, false);
     if (ret != InferenceWrapper::WrapperOk) {
@@ -569,6 +577,8 @@ int FaceTrackModule::InitFacePoseAndQualityModel(InspireModel &model) {
 }
 
 void FaceTrackModule::SetDetectThreshold(float value) {
+    m_detect_cls_threshold_ = value;
+    m_parallel_detector_spec_.cls_threshold = value;
     m_face_detector_->SetClsThreshold(value);
 }
 
@@ -585,7 +595,7 @@ int32_t FaceTrackModule::ConfigureDetectionTiling(const DetectionTileConfig *con
         config->mode != DetectionTileMode::DYNAMIC_MOSAIC) {
         return HERR_INVALID_PARAM;
     }
-    if (config->detect_workers != 1 || config->tile_width < 0 || config->tile_height < 0 ||
+    if (config->detect_workers < 0 || config->detect_workers > 256 || config->tile_width < 0 || config->tile_height < 0 ||
         ((config->tile_width > 0) != (config->tile_height > 0)) || config->max_detect_width <= 0 ||
         config->max_detect_height <= 0 || config->tile_overlap_x_pct < 0 || config->tile_overlap_x_pct > 90 ||
         config->tile_overlap_y_pct < 0 || config->tile_overlap_y_pct > 90 || config->max_aspect < 0 ||

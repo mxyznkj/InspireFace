@@ -8,6 +8,7 @@
 #include "data_type.h"
 #include "face_detect/face_detect_adapt.h"
 #include "frame_process.h"
+#include "middleware/thread/thread_local_detector_cache.h"
 
 namespace inspire {
 
@@ -39,7 +40,8 @@ public:
 
     FaceLocList Detect(inspirecv::FrameProcess& process, FaceDetectAdapt& detector,
                        const std::vector<inspirecv::Rect2f>& mask_rects = {},
-                       const std::vector<inspirecv::Rect2f>& activity_rects = {});
+                       const std::vector<inspirecv::Rect2f>& activity_rects = {},
+                       const ThreadLocalDetectorSpec* parallel_spec = nullptr);
 
     std::vector<DetectionTileTask> BuildTasks(int32_t rotated_width, int32_t rotated_height) const;
     std::vector<DetectionTileTask> BuildMosaicTasks(std::vector<DetectionTileTask> tasks, int32_t detector_input_size, bool& fits);
@@ -55,6 +57,7 @@ private:
 
 private:
     DetectionTileConfig config_;
+    size_t parallel_affinity_offset_ = 0;
     mutable uint64_t frame_index_ = 0;
     std::map<int32_t, RegionScaleState> region_scale_states_;
     std::vector<uint8_t> diff_reference_;

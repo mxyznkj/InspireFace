@@ -188,7 +188,7 @@ struct DetectionTileConfig {
     int32_t tile_overlap_x_pct = 40;
     int32_t tile_overlap_y_pct = 25;
     float max_aspect = 1.2f;
-    int32_t detect_workers = 1;
+    int32_t detect_workers = 0;  ///< 0=auto, 1=serial, >1=max concurrent detector tasks
     bool enable_coarse_lane = true;
     int32_t coarse_min_face_pct = 100;
     int32_t coarse_detect_interval_frames = 1;

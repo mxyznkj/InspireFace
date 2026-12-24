@@ -225,6 +225,15 @@ private:
     std::unique_ptr<Impl> pImpl;
 };
 
+/**
+ * @brief Configure the global tiled-detection thread pool before it starts.
+ * Passing 0 restores the default logical-core thread count.
+ */
+int32_t SetDetectionThreadPoolSize(int32_t thread_count);
+
+/** @brief Query the configured or active tiled-detection thread pool size. */
+int32_t GetDetectionThreadPoolSize(int32_t* thread_count);
+
 }  // namespace inspire
 
 #endif  // INSPIRE_FACE_SESSION_H

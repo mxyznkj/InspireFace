@@ -60,6 +60,16 @@ services:
     volumes:
       - .:/workspace # Mount the project root directory to the container
     command: bash command/build_cross_rk356x_rk3588_aarch64.sh
+  build-cross-rk3588-debian11:
+    image: registry.mindseey.cn/rk3588-cross:linaro-debian11
+    platform: linux/arm64
+    environment:
+      - VERSION=${VERSION}
+      - BUILD_THREADS=${BUILD_THREADS:-4}
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    command: bash command/build_cross_rk3588_debian11.sh
   build-cross-android:
     build:
       context: .

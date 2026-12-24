@@ -15,6 +15,7 @@
 #include "middleware/model_archive/inspire_archive.h"
 #include "tracker_optional/bytetrack/BYTETracker.h"
 #include "detection_tiling.h"
+#include "middleware/thread/thread_local_detector_cache.h"
 #include <data_type.h>
 #include "landmark/landmark_param.h"
 
@@ -240,6 +241,10 @@ private:
 
     std::shared_ptr<BYTETracker> m_TbD_tracker_;  ///< Shared pointer to the Bytetrack.
     std::shared_ptr<DetectionTilingModule> m_detection_tiling_;
+    ThreadLocalDetectorSpec m_parallel_detector_spec_;
+    bool m_parallel_detector_spec_ready_ = false;
+    float m_detect_cls_threshold_ = 0.5f;
+    float m_detect_nms_threshold_ = 0.4f;
     int m_dynamic_detection_input_level_ = -1;    ///< Detector size class for dynamic input.
 
     float m_crop_extensive_ratio_ = 1.8f;  ///< Crop extensive ratio

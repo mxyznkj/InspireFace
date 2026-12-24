@@ -266,6 +266,30 @@ aarch64-linux-gnu-nm -D \
   build/inspireface-linux-aarch64-rk356x-rk3588/InspireFace/lib/libInspireFace.so
 ```
 
+#### Cross Compile for RK3588 Debian 11 / Debian 12 Compatible SDK
+
+The production RK3588 SDK is built in the Debian 11 cross image so its glibc ABI is the oldest supported baseline, then the same binary is loaded on both Debian 11 and Debian 12:
+
+```bash
+docker-compose up build-cross-rk3588-debian11
+```
+
+The fixed cross image is `registry.mindseey.cn/rk3588-cross:linaro-debian11`. It is an `linux/arm64` native container with GCC 10.2.1, `/rkroot` sysroot and CMake 3.18.4; run it directly on an ARM64 Docker host or with a configured QEMU environment, and mount a CMake ≥3.20 binary because the project requires ≥3.20. On x86_64 build hosts you can also run `command/build_cross_rk3588_debian11.sh` natively with a compatible x86_64 GCC 10 cross toolchain plus the Debian 11 sysroot via `CMAKE_TOOLCHAIN_FILE`, then verify glibc/libstdc++ symbol versions and link with `--no-undefined`. The installed SDK is written to:
+
+```bash
+build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace
+```
+
+Check the AArch64 header, glibc/libstdc++ symbol versions, and runtime dependencies before deployment:
+
+```bash
+aarch64-linux-gnu-readelf -h build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+aarch64-linux-gnu-readelf -V build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+aarch64-linux-gnu-readelf -d build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+```
+
+The same library must also pass `ldd` and a minimal RKNN/RGA detection smoke test on both Debian 11 and Debian 12 targets.
+
 ### iOS Compilation
 
 To compile for iOS, ensure you are using a Mac device. The script will automatically download third-party dependencies into the `.macos_cache` directory.
@@ -617,7 +641,19 @@ HResult ret = HFCreateInspireFaceSessionEx(
     parameter, HF_DETECT_MODE_TRACK_BY_DETECTION, 20, 320, 30, &tiling, &session);
 ```
 
-`HF_FACE_DETECT_TILE_DYNAMIC_ROI` and `HF_FACE_DETECT_TILE_DYNAMIC_MOSAIC` additionally use `enable_frame_diff`. Adaptive scaling is available for dynamic modes through `enable_adaptive_scale`. The first implementation accepts one detector worker; this does not change the single-tracker semantics. Calling `HFSessionSetTrackPreviewSize` with tiling enabled returns `HERR_INVALID_PARAM`.
+`HF_FACE_DETECT_TILE_DYNAMIC_ROI` and `HF_FACE_DETECT_TILE_DYNAMIC_MOSAIC` additionally use `enable_frame_diff`. Adaptive scaling is available for dynamic modes through `enable_adaptive_scale`. Calling `HFSessionSetTrackPreviewSize` with tiling enabled returns `HERR_INVALID_PARAM`.
+
+Tiled detector tasks can run in the global SDK thread pool while the tracker remains a single global instance. The pool defaults to the number of logical CPU cores and can be configured before the first parallel tiled detection:
+
+```c
+// 0 restores the logical-core default. The pool cannot be resized after it starts.
+HFSetDetectionThreadPoolSize(8);
+
+// 0 = auto (min(pool threads, 4)), 1 = serial, N = cap this session's concurrent tasks.
+tiling.detect_workers = 0;
+```
+
+Each pool worker lazily creates and reuses its own detector instance. Parallel execution changes detector scheduling only; detection results are still merged deterministically before the single tracker runs. Use `detect_workers=1` when an exact serial baseline or low-memory mode is required.
 
 ### Python Native Sample
 

@@ -117,6 +117,30 @@ public:
         tr_.setPolyToPoly((MNN::CV::Point *)dstPoints, (MNN::CV::Point *)srcPoints, 4);
     }
 
+    bool TryDirectIdentityCopy(Image &img_out, int sw, int sh, int width_out, int height_out) const {
+        if (width_out != sw || height_out != sh || config_.sourceFormat != config_.destFormat) {
+            return false;
+        }
+        int bpp = 0;
+        switch (config_.sourceFormat) {
+            case MNN::CV::BGR:
+            case MNN::CV::RGB:
+                bpp = 3;
+                break;
+            case MNN::CV::BGRA:
+            case MNN::CV::RGBA:
+                bpp = 4;
+                break;
+            case MNN::CV::GRAY:
+                bpp = 1;
+                break;
+            default:
+                return false;
+        }
+        memcpy((uint8_t*)img_out.Data(), buffer_, static_cast<size_t>(sw) * sh * bpp);
+        return true;
+    }
+
     const uint8_t *buffer_;                 // Pointer to the data buffer.
     int height_;                            // Height of the camera stream image.
     int width_;                             // Width of the camera stream image.
@@ -233,6 +257,9 @@ inspirecv::Image FrameProcess::ExecuteImageAffineProcessing(inspirecv::Transform
     std::shared_ptr<MNN::CV::ImageProcess> process(MNN::CV::ImageProcess::create(pImpl->config_));
     process->setMatrix(tr_inv);
     auto img_out = inspirecv::Image::Create(width_out, height_out, 3);
+    if (affine_matrix.IsIdentity() && pImpl->TryDirectIdentityCopy(img_out, sw, sh, width_out, height_out)) {
+        return img_out;
+    }
     std::shared_ptr<MNN::Tensor> tensor(MNN::Tensor::create<uint8_t>(std::vector<int>{1, height_out, width_out, 3}, (uint8_t *)img_out.Data()));
     auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
     INSPIREFACE_CHECK_MSG(ret == MNN::ErrorCode::NO_ERROR, "ImageProcess::convert failed");
@@ -263,6 +290,9 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->width_ * scale);
         int scaled_width = static_cast<int>(pImpl->height_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
+        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
+            return img_out;
+        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
@@ -287,6 +317,9 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->width_ * scale);
         int scaled_width = static_cast<int>(pImpl->height_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
+        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
+            return img_out;
+        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
@@ -311,6 +344,9 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->height_ * scale);
         int scaled_width = static_cast<int>(pImpl->width_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
+        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
+            return img_out;
+        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
@@ -336,6 +372,9 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_width = static_cast<int>(pImpl->width_ * scale);
 
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
+        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
+            return img_out;
+        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());

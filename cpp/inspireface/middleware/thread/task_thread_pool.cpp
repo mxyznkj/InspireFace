@@ -122,46 +122,69 @@ void TaskThreadPool::ParallelFor(size_t task_count, size_t max_parallel, const s
         return;
     }
 
-    std::atomic<size_t> next_index{0};
-    std::exception_ptr first_exception;
-    std::mutex exception_mutex;
-    std::mutex completion_mutex;
-    std::condition_variable completion_cv;
-    size_t completed_workers = 0;
+    // Shared state is heap-allocated so enqueued tasks never reference this stack frame:
+    // if Enqueue fails midway (e.g. the pool is stopping), already queued tasks stay valid.
+    struct SharedState {
+        std::function<void(size_t)> function;
+        size_t task_count = 0;
+        std::atomic<size_t> next_index{0};
+        std::exception_ptr first_exception;
+        std::mutex exception_mutex;
+        std::mutex completion_mutex;
+        std::condition_variable completion_cv;
+        size_t completed_workers = 0;
+    };
+    auto state = std::make_shared<SharedState>();
+    state->function = function;
+    state->task_count = task_count;
 
+    size_t enqueued = 0;
+    std::exception_ptr enqueue_exception;
     for (size_t worker = 0; worker < worker_count; ++worker) {
         QueuedTask task;
-        task.function = [&] {
+        task.function = [state] {
             while (true) {
-                const size_t index = next_index.fetch_add(1);
-                if (index >= task_count) {
+                const size_t index = state->next_index.fetch_add(1);
+                if (index >= state->task_count) {
                     break;
                 }
                 try {
-                    function(index);
+                    state->function(index);
                 } catch (...) {
-                    std::lock_guard<std::mutex> exception_lock(exception_mutex);
-                    if (!first_exception) {
-                        first_exception = std::current_exception();
+                    std::lock_guard<std::mutex> exception_lock(state->exception_mutex);
+                    if (!state->first_exception) {
+                        state->first_exception = std::current_exception();
                     }
                 }
             }
             {
-                std::lock_guard<std::mutex> lock(completion_mutex);
-                ++completed_workers;
+                std::lock_guard<std::mutex> lock(state->completion_mutex);
+                ++state->completed_workers;
             }
-            completion_cv.notify_one();
+            state->completion_cv.notify_one();
         };
         const size_t slot = affinity_offset + worker;
         task.target_worker = pool->worker_thread_ids_[slot % pool->worker_thread_ids_.size()];
         task.affinitized = true;
-        pool->Enqueue(std::move(task));
+        try {
+            pool->Enqueue(std::move(task));
+            ++enqueued;
+        } catch (...) {
+            if (!enqueue_exception) {
+                enqueue_exception = std::current_exception();
+            }
+            break;
+        }
     }
-
-    std::unique_lock<std::mutex> lock(completion_mutex);
-    completion_cv.wait(lock, [&] { return completed_workers == worker_count; });
-    if (first_exception) {
-        std::rethrow_exception(first_exception);
+    if (enqueued > 0) {
+        std::unique_lock<std::mutex> lock(state->completion_mutex);
+        state->completion_cv.wait(lock, [&] { return state->completed_workers >= enqueued; });
+    }
+    if (enqueue_exception) {
+        std::rethrow_exception(enqueue_exception);
+    }
+    if (state->first_exception) {
+        std::rethrow_exception(state->first_exception);
     }
 }
 

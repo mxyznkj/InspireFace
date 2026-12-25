@@ -3,6 +3,7 @@
 #include "engine/face_session.h"
 #include "recognition_module/dest_const.h"
 #include "middleware/thread/task_thread_pool.h"
+#include "log.h"
 
 namespace inspire {
 
@@ -214,9 +215,14 @@ Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, c
 }
 
 Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px,
-                        int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config) {
+                        int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config, int32_t* result) {
     Session session;
-    session.pImpl->Configure(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, &tile_config);
+    const int32_t ret = session.pImpl->Configure(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, &tile_config);
+    if (result != nullptr) {
+        *result = ret;
+    } else if (ret != HSUCCEED) {
+        INSPIRE_LOGE("Session::Create failed to configure tiled detection: %d", ret);
+    }
     return session;
 }
 

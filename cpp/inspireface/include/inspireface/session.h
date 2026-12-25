@@ -33,8 +33,12 @@ public:
     static Session Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px = -1,
                           int32_t track_by_detect_mode_fps = -1);
 
+    /**
+     * @brief Create a session with tiled detection. On failure the returned session is only
+     * partially configured; inspect `result` (optional) for the error code.
+     */
     static Session Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px,
-                          int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config);
+                          int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config, int32_t* result = nullptr);
 
     /**
      * @brief Create a new session pointer with the given parameters.
@@ -50,9 +54,14 @@ public:
         return new Session(Create(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps));
     }
 
+    /**
+     * @brief Create a new session pointer with tiled detection. On failure the returned session is only
+     * partially configured; inspect `result` (optional) for the error code.
+     */
     static Session* CreatePtr(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param,
-                              int32_t detect_level_px, int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config) {
-        return new Session(Create(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, tile_config));
+                              int32_t detect_level_px, int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config,
+                              int32_t* result = nullptr) {
+        return new Session(Create(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, tile_config, result));
     }
 
     /**

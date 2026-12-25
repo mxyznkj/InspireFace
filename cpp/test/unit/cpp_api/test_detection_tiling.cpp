@@ -21,4 +21,11 @@ TEST_CASE("test_CppDetectionTiling", "[detection_tiling]") {
     std::vector<FaceTrackWrap> faces;
     REQUIRE(session->FaceDetectAndTrack(process, faces) == HSUCCEED);
     CHECK(faces.size() == 1);
+
+    DetectionTileConfig invalid = config;
+    invalid.detect_workers = 257;
+    int32_t result = HSUCCEED;
+    auto failed = std::shared_ptr<Session>(Session::CreatePtr(DetectModuleMode::DETECT_MODE_ALWAYS_DETECT, 3, parameter, 320, -1, invalid, &result));
+    REQUIRE(failed != nullptr);
+    CHECK(result == HERR_INVALID_PARAM);
 }

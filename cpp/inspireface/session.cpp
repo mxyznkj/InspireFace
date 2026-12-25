@@ -2,6 +2,7 @@
 #include "session.h"
 #include "engine/face_session.h"
 #include "recognition_module/dest_const.h"
+#include "middleware/thread/task_thread_pool.h"
 
 namespace inspire {
 
@@ -10,8 +11,8 @@ public:
     Impl() : m_face_session_(std::make_unique<FaceSession>()) {}
 
     int32_t Configure(DetectModuleMode detect_mode, int32_t max_detect_face, CustomPipelineParameter param, int32_t detect_level_px,
-                      int32_t track_by_detect_mode_fps) {
-        return m_face_session_->Configuration(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps);
+                      int32_t track_by_detect_mode_fps, const DetectionTileConfig* tile_config = nullptr) {
+        return m_face_session_->Configuration(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, tile_config);
     }
 
     void ClearTrackingFace() {
@@ -212,6 +213,13 @@ Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, c
     return session;
 }
 
+Session Session::Create(DetectModuleMode detect_mode, int32_t max_detect_face, const CustomPipelineParameter& param, int32_t detect_level_px,
+                        int32_t track_by_detect_mode_fps, const DetectionTileConfig& tile_config) {
+    Session session;
+    session.pImpl->Configure(detect_mode, max_detect_face, param, detect_level_px, track_by_detect_mode_fps, &tile_config);
+    return session;
+}
+
 void Session::ClearTrackingFace() {
     pImpl->ClearTrackingFace();
 }
@@ -311,6 +319,18 @@ std::vector<FaceAttributeResult> Session::GetFaceAttributeResult() {
 
 std::vector<FaceEmotionResult> Session::GetFaceEmotionResult() {
     return pImpl->GetFaceEmotionResult();
+}
+
+int32_t SetDetectionThreadPoolSize(int32_t thread_count) {
+    return TaskThreadPool::SetConfiguredThreadCount(thread_count) == 0 ? HSUCCEED : HERR_INVALID_PARAM;
+}
+
+int32_t GetDetectionThreadPoolSize(int32_t* thread_count) {
+    if (thread_count == nullptr) {
+        return HERR_INVALID_PARAM;
+    }
+    *thread_count = TaskThreadPool::GetActiveThreadCount();
+    return HSUCCEED;
 }
 
 }  // namespace inspire

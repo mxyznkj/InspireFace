@@ -201,8 +201,8 @@ public:
 public:
     std::vector<inspirecv::Point2f> landmark_;
     std::vector<std::vector<inspirecv::Point2f>> landmark_smooth_aux_;
-    /// 5 key points delivered by the detector, in the coordinate system of the image the detector ran on
-    /// (the preview image), passed through BYTETracker. Empty when the detector provides none.
+    /// 5 key points delivered by the detector in the coordinate system expected by TrackFace
+    /// (preview coordinates, or full-resolution rotated coordinates for tiled detection).
     std::vector<inspirecv::Point2f> detect_lmk_;
     inspirecv::Rect2i bbox_;
     inspirecv::Vec3f euler_angle_;

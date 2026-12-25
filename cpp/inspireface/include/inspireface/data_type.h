@@ -172,6 +172,44 @@ enum DetectModuleMode {
     DETECT_MODE_TRACK_BY_DETECT,    ///< Detection mode: Tracking by detection
 };
 
+enum class DetectionTileMode {
+    DISABLED = 0,
+    FIXED_GRID = 1,
+    DYNAMIC_ROI = 2,
+    DYNAMIC_MOSAIC = 3,
+};
+
+struct DetectionTileConfig {
+    DetectionTileMode mode = DetectionTileMode::DISABLED;
+    int32_t tile_width = 0;
+    int32_t tile_height = 0;
+    int32_t max_detect_width = 1280;
+    int32_t max_detect_height = 1200;
+    int32_t tile_overlap_x_pct = 40;
+    int32_t tile_overlap_y_pct = 25;
+    float max_aspect = 1.2f;
+    int32_t detect_workers = 0;  ///< 0=auto, 1=serial, >1=max concurrent detector tasks
+    bool enable_coarse_lane = true;
+    int32_t coarse_min_face_pct = 100;
+    int32_t coarse_detect_interval_frames = 1;
+    bool enable_frame_diff = false;
+    int32_t diff_width = 320;
+    int32_t diff_block_size = 16;
+    int32_t full_detect_interval_ms = 2000;
+    int32_t active_roi_ttl_ms = 1000;
+    int32_t scene_change_ratio_pct = 60;
+    int32_t max_motion_area_pct = 50;
+    bool enable_adaptive_scale = false;
+    int32_t adaptive_min_tile_size = 512;
+    int32_t adaptive_max_tile_size = 2048;
+    int32_t scale_cooldown_ms = 2000;
+    int32_t max_dynamic_rois = 32;
+    int32_t max_roi_upscale_x100 = 200;
+    int32_t mosaic_gutter_px = 8;
+    int32_t max_tiles_per_frame = 128;
+    int32_t max_mosaic_canvases = 8;
+};
+
 /**
  * @struct CustomPipelineParameter
  * @brief Structure to hold custom parameters for the face detection and processing pipeline.

@@ -317,6 +317,22 @@ HYPER_CAPI_EXPORT extern HResult HFImageBitmapShow(HFImageBitmap handle, HString
  ************************************************************************/
 
 /**
+ * @brief Configure the global tiled-detection thread pool before it starts.
+ * Passing 0 restores the default, which is the number of logical CPU cores (minimum 4).
+ * The pool starts on the first parallel tiled detection and cannot be resized afterwards.
+ * @param thread_count Number of pool threads, 0 for automatic, or 1-256.
+ * @return HResult indicating the success or failure of the operation.
+ */
+HYPER_CAPI_EXPORT extern HResult HFSetDetectionThreadPoolSize(HInt32 thread_count);
+
+/**
+ * @brief Query the configured or active tiled-detection thread pool size.
+ * @param thread_count Output thread count.
+ * @return HResult indicating the success or failure of the operation.
+ */
+HYPER_CAPI_EXPORT extern HResult HFGetDetectionThreadPoolSize(HPInt32 thread_count);
+
+/**
  * @brief Launch InspireFace SDK
  * Start the InspireFace SDK at the initialization stage of your program, as it is global and
  * designed to be used only once. It serves as a prerequisite for other function interfaces, so it
@@ -498,8 +514,58 @@ typedef enum HFDetectMode {
 } HFDetectMode;
 
 /**
- * @brief Enum for landmark engine.
+ * @brief Enumeration for tiled detector input modes.
  */
+typedef enum HFFaceDetectTileMode {
+    HF_FACE_DETECT_TILE_DISABLED = 0,      ///< Legacy full-frame detector input.
+    HF_FACE_DETECT_TILE_FIXED_GRID = 1,    ///< Fixed overlapping grid.
+    HF_FACE_DETECT_TILE_DYNAMIC_ROI = 2,   ///< Dynamic regions selected by frame differences and active tracks.
+    HF_FACE_DETECT_TILE_DYNAMIC_MOSAIC = 3,  ///< Dynamic regions packed into square detector canvases.
+} HFFaceDetectTileMode;
+
+#define HF_FACE_DETECT_TILE_CONFIG_VERSION_1 1
+
+/**
+ * @brief Creation-time tiled-detection configuration. Initialize with HFInitFaceDetectTileConfig.
+ */
+typedef struct HFFaceDetectTileConfig {
+    HInt32 struct_size;                      ///< sizeof(HFFaceDetectTileConfig).
+    HInt32 version;                          ///< HF_FACE_DETECT_TILE_CONFIG_VERSION_1.
+    HFFaceDetectTileMode mode;               ///< Detector input mode.
+    HInt32 tile_width;                       ///< Manual source tile width; both dimensions must be set, 0 = automatic.
+    HInt32 tile_height;                      ///< Manual source tile height; both dimensions must be set, 0 = automatic.
+    HInt32 max_detect_width;                 ///< Automatic geometry maximum tile width.
+    HInt32 max_detect_height;                ///< Automatic geometry maximum tile height.
+    HInt32 tile_overlap_x_pct;               ///< Horizontal overlap percentage, 0-90.
+    HInt32 tile_overlap_y_pct;               ///< Vertical overlap percentage, 0-90.
+    HFloat max_aspect;                       ///< Maximum tile aspect ratio, 0 = unconstrained.
+    HInt32 detect_workers;                   ///< Max concurrent tasks: 0=auto (min(pool,4)), 1=serial, 2-256=explicit cap.
+    HInt32 enable_coarse_lane;               ///< Enable the full-frame large-face lane for grids larger than two tiles.
+    HInt32 coarse_min_face_pct;              ///< Coarse-lane threshold as a percentage of tile short side, 1-100.
+    HInt32 coarse_detect_interval_frames;    ///< Frames between coarse-lane calls.
+    HInt32 enable_frame_diff;                ///< Enable frame-difference scheduling.
+    HInt32 diff_width;                       ///< Long side of the low-resolution difference image.
+    HInt32 diff_block_size;                  ///< Difference block size in pixels.
+    HInt32 full_detect_interval_ms;          ///< Periodic full-coverage detection interval.
+    HInt32 active_roi_ttl_ms;                ///< Time to retain recently active face regions.
+    HInt32 scene_change_ratio_pct;           ///< Changed-block percentage that forces full coverage.
+    HInt32 max_motion_area_pct;              ///< Motion percentage that falls back to the fixed grid.
+    HInt32 enable_adaptive_scale;            ///< Enable dynamic-region scale adaptation.
+    HInt32 adaptive_min_tile_size;           ///< Minimum adaptive source-region long side.
+    HInt32 adaptive_max_tile_size;           ///< Maximum adaptive source-region long side.
+    HInt32 scale_cooldown_ms;                ///< Minimum time between region scale reductions.
+    HInt32 max_dynamic_rois;                 ///< Maximum dynamic regions per frame.
+    HInt32 max_roi_upscale_x100;             ///< Maximum mosaic upscale multiplied by 100.
+    HInt32 mosaic_gutter_px;                 ///< Gap between mosaic regions in pixels.
+    HInt32 max_tiles_per_frame;              ///< Fixed-grid task budget; coverage is preserved on fallback.
+    HInt32 max_mosaic_canvases;              ///< Maximum mosaic canvases per frame.
+} HFFaceDetectTileConfig, *PHFFaceDetectTileConfig;
+
+/**
+ * @brief Initialize a tiled-detection configuration with default values.
+ */
+HYPER_CAPI_EXPORT extern HResult HFInitFaceDetectTileConfig(PHFFaceDetectTileConfig config);
+
 typedef enum HFSessionLandmarkEngine {
     HF_LANDMARK_HYPLMV2_0_25 = 0,             ///< Hyplmkv2 0.25, default
     HF_LANDMARK_HYPLMV2_0_50 = 1,             ///< Hyplmkv2 0.50
@@ -545,6 +611,15 @@ HYPER_CAPI_EXPORT extern HResult HFQuerySupportedPixelLevelsForFaceDetection(PHF
  */
 HYPER_CAPI_EXPORT extern HResult HFCreateInspireFaceSession(HFSessionCustomParameter parameter, HFDetectMode detectMode, HInt32 maxDetectFaceNum,
                                                             HInt32 detectPixelLevel, HInt32 trackByDetectModeFPS, PHFSession handle);
+
+/**
+ * @brief Create a session with optional tiled detection. The configuration is fixed at creation time.
+ *        Passing NULL for tileConfig keeps the legacy full-frame detection behavior.
+ */
+HYPER_CAPI_EXPORT extern HResult HFCreateInspireFaceSessionEx(HFSessionCustomParameter parameter, HFDetectMode detectMode,
+                                                              HInt32 maxDetectFaceNum, HInt32 detectPixelLevel,
+                                                              HInt32 trackByDetectModeFPS, const HFFaceDetectTileConfig* tileConfig,
+                                                              PHFSession handle);
 
 /**
  * @brief Create a session from a resource file with additional options.
@@ -640,7 +715,7 @@ HYPER_CAPI_EXPORT extern HResult HFSessionSetLightTrackConfidenceThreshold(HFSes
 
 /**
  * @brief Set the track preview size in the session, it works with face detection and tracking
- * algorithms. Default preview size is 192(px).
+ * algorithms. Default preview size is 192(px). Returns HERR_INVALID_PARAM when tiled detection is enabled.
  *
  * @param session Handle to the session.
  * @param previewSize The size of the preview for tracking.

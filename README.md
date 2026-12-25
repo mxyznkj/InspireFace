@@ -241,6 +241,59 @@ bash command/build_cross_rv1106_armhf_uclibc.sh
 ```
 After the compilation is complete, you can find the compiled results in the `build/inspireface-linux-armv7-rv1106-armhf-uclibc` directory.
 
+#### Cross Compile for RK356X/RK3588 on Ubuntu
+
+Install an AArch64 cross compiler and set the toolchain prefix expected by the script. On Ubuntu the compiler is usually installed in `/usr`, so `/usr/bin/aarch64-linux-gnu-gcc` corresponds to `ARM_CROSS_COMPILE_TOOLCHAIN=/usr`:
+
+```bash
+sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+export ARM_CROSS_COMPILE_TOOLCHAIN=/usr
+bash command/build_cross_rk356x_rk3588_aarch64.sh
+```
+
+The script builds with the Rockchip RKNPU2 runtime and RGA support and installs the result under:
+
+```bash
+build/inspireface-linux-aarch64-rk356x-rk3588/InspireFace
+```
+
+Use `librknnrt.so` from the same `InspireFace/lib` directory when deploying to the target device. Verify the result on the host with:
+
+```bash
+aarch64-linux-gnu-readelf -h \
+  build/inspireface-linux-aarch64-rk356x-rk3588/InspireFace/lib/libInspireFace.so
+aarch64-linux-gnu-nm -D \
+  build/inspireface-linux-aarch64-rk356x-rk3588/InspireFace/lib/libInspireFace.so
+```
+
+#### Cross Compile for RK3588 Debian 11 / Debian 12 Compatible SDK
+
+The production RK3588 SDK defaults to the Debian 11 baseline so its glibc ABI stays the oldest supported; the same binary then loads on both Debian 11 and Debian 12 targets. A Debian 12 baseline build is available as an option:
+
+```bash
+# Debian 11 baseline (default, runs the cross build inside the docker image)
+bash command/build_cross_rk3588.sh
+
+# Debian 12 baseline (glibc 2.36, Debian 12+ targets only)
+bash command/build_cross_rk3588.sh --baseline debian12
+```
+
+The baseline selects the cross image: `registry.mindseey.cn/rk3588-cross:linaro-debian11` (GCC 10.2.1, glibc 2.31) or `registry.mindseey.cn/rk3588-cross:bookworm` (GCC 12.2.0, glibc 2.36); override with `RK3588_CROSS_IMAGE`. Both images carry the aarch64 cross toolchain at `/usr/bin/aarch64-linux-gnu-*`, cmake and ninja; the Debian 11 image's cmake is 3.18, so the script bootstraps an official CMake ≥3.20 binary into `/opt` automatically. The equivalent compose services are `build-cross-rk3588-debian11` and `build-cross-rk3588-debian12`. To build without docker, run the script natively with a compatible x86_64 GCC cross toolchain plus sysroot via `CMAKE_TOOLCHAIN_FILE` or `ARM_CROSS_COMPILE_TOOLCHAIN`, then verify glibc/libstdc++ symbol versions and link with `--no-undefined`. The installed SDK is written to:
+
+```bash
+build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace
+```
+
+Check the AArch64 header, glibc/libstdc++ symbol versions, and runtime dependencies before deployment:
+
+```bash
+aarch64-linux-gnu-readelf -h build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+aarch64-linux-gnu-readelf -V build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+aarch64-linux-gnu-readelf -d build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace/lib/libInspireFace.so
+```
+
+The same library must also pass `ldd` and a minimal RKNN/RGA detection smoke test on both Debian 11 and Debian 12 targets.
+
 ### iOS Compilation
 
 To compile for iOS, ensure you are using a Mac device. The script will automatically download third-party dependencies into the `.macos_cache` directory.
@@ -284,6 +337,60 @@ docker-compose up build-tensorrt-cuda12-ubuntu22
 ```
 
 If you want to use pre-compiled libraries, you can use **[FindTensorRT.cmake](toolchain/FindTensorRT.cmake)** to create links to CUDA and TensorRT.
+
+### Linux-based NVIDIA GPU Acceleration with MNN CUDA 13
+
+The CUDA build uses the CUDA-enabled MNN library as the inference backend. The following example uses CUDA 13.2 and automatically detects the local GPU architecture:
+
+```bash
+export CUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda-13.2
+export PATH=/usr/local/cuda-13.2/bin:$PATH
+
+bash command/apply_mnn_cuda13_patch.sh
+
+cmake -S 3rdparty/MNN -B build/mnn-cuda \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DMNN_CUDA=ON \
+  -DMNN_BUILD_DEMO=OFF \
+  -DMNN_BUILD_TOOLS=OFF \
+  -DMNN_BUILD_TEST=OFF \
+  -DMNN_BUILD_BENCHMARK=OFF \
+  -DMNN_BUILD_CONVERTER=OFF \
+  -DMNN_BUILD_OPENCV=OFF \
+  -DMNN_BUILD_LLM=OFF \
+  -DMNN_BUILD_DIFFUSION=OFF \
+  -DMNN_BUILD_AUDIO=OFF \
+  -DMNN_EVALUATION=OFF \
+  -DMNN_BUILD_QUANTOOLS=OFF \
+  -DMNN_BUILD_TRAIN=OFF \
+  -DCUDA_ARCHS=Auto \
+  -DCMAKE_INSTALL_PREFIX=$PWD/build/mnn-cuda/install
+
+cmake --build build/mnn-cuda -j4
+cmake --install build/mnn-cuda
+cmake -E copy build/mnn-cuda/source/backend/cuda/libMNN_Cuda_Main.so build/mnn-cuda/install/lib/
+```
+
+Build and install InspireFace against the CUDA-enabled MNN package:
+
+```bash
+cmake -S . -B build/inspireface-linux-cuda13 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DMNN_CUDA=ON \
+  -DISF_GLOBAL_INFERENCE_BACKEND_USE_MNN_CUDA=ON \
+  -DISF_LINUX_MNN_CUDA=$PWD/build/mnn-cuda/install \
+  -DISF_BUILD_SHARED_LIBS=ON \
+  -DISF_BUILD_WITH_SAMPLE=ON \
+  -DISF_BUILD_WITH_TEST=ON \
+  -DISF_ENABLE_BENCHMARK=ON \
+  -DCMAKE_INSTALL_PREFIX=$PWD/build/inspireface-linux-cuda13/install
+
+cmake --build build/inspireface-linux-cuda13 -j4
+cmake --install build/inspireface-linux-cuda13
+```
+
+The installed libraries are placed in `build/inspireface-linux-cuda13/install/InspireFace/lib`. Runtime deployment must provide a compatible NVIDIA driver and CUDA runtime for the target host.
 
 ### React Native
 
@@ -518,6 +625,39 @@ Please note that the C++ interface has not been fully tested. It is recommended 
 
 - [C Sample](cpp/sample/api/)
 - [C++ Sample](cpp/sample/cpp_api/)
+
+### C/C++ Sample: Large-image tiled detection with one tracking session
+
+Tiled detection splits only the detector input. Detection boxes and landmarks are mapped back to the full frame before the single global tracker runs, and token feature extraction continues to use the original image stream. The legacy session creation APIs keep tiling disabled.
+
+```c
+HFFaceDetectTileConfig tiling;
+HFInitFaceDetectTileConfig(&tiling);
+tiling.mode = HF_FACE_DETECT_TILE_FIXED_GRID;
+// Use 0/0 for automatic edge-compatible grid geometry, or set both dimensions explicitly.
+tiling.tile_width = 1200;
+tiling.tile_height = 1080;
+
+HFSessionCustomParameter parameter = {0};
+parameter.enable_recognition = HF_STATUS_ENABLE;
+HFSession session = NULL;
+HResult ret = HFCreateInspireFaceSessionEx(
+    parameter, HF_DETECT_MODE_TRACK_BY_DETECTION, 20, 320, 30, &tiling, &session);
+```
+
+`HF_FACE_DETECT_TILE_DYNAMIC_ROI` and `HF_FACE_DETECT_TILE_DYNAMIC_MOSAIC` additionally use `enable_frame_diff`. Adaptive scaling is available for dynamic modes through `enable_adaptive_scale`. Calling `HFSessionSetTrackPreviewSize` with tiling enabled returns `HERR_INVALID_PARAM`.
+
+Tiled detector tasks can run in the global SDK thread pool while the tracker remains a single global instance. The pool defaults to the number of logical CPU cores and can be configured before the first parallel tiled detection:
+
+```c
+// 0 restores the logical-core default. The pool cannot be resized after it starts.
+HFSetDetectionThreadPoolSize(8);
+
+// 0 = auto (min(pool threads, 4)), 1 = serial, N = cap this session's concurrent tasks.
+tiling.detect_workers = 0;
+```
+
+Each pool worker lazily creates and reuses its own detector instance. Parallel execution changes detector scheduling only; detection results are still merged deterministically before the single tracker runs. Use `detect_workers=1` when an exact serial baseline or low-memory mode is required.
 
 ### Python Native Sample
 

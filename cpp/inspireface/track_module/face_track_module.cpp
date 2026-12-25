@@ -268,6 +268,10 @@ void FaceTrackModule::UpdateStream(inspirecv::FrameProcess &image) {
     total.Start();
     COST_TIME_SIMPLE(FaceTrackUpdateStream);
     detection_index_ += 1;
+    previous_tracking_rects_.clear();
+    for (const auto &face : trackingFace) {
+        previous_tracking_rects_.push_back(face.GetRect().As<float>());
+    }
     if (m_mode_ == DETECT_MODE_ALWAYS_DETECT || m_mode_ == DETECT_MODE_TRACK_BY_DETECT)
         trackingFace.clear();
 
@@ -275,23 +279,7 @@ void FaceTrackModule::UpdateStream(inspirecv::FrameProcess &image) {
     bool detection_executed = false;
     if (trackingFace.empty() || (detection_interval_ > 0 && detection_index_ % detection_interval_ == 0) || m_mode_ == DETECT_MODE_ALWAYS_DETECT ||
         m_mode_ == DETECT_MODE_TRACK_BY_DETECT) {
-        image.SetPreviewSize(track_preview_size_);
-        inspirecv::Image image_detect = image.ExecutePreviewImageProcessing(true);
-        m_debug_preview_image_size_ = image_detect.Width();
-
-        nms();
-        for (auto const &face : trackingFace) {
-            inspirecv::Rect2i m_mask_rect = face.GetRect();
-            std::vector<inspirecv::Point2f> pts = m_mask_rect.As<float>().ToFourVertices();
-            inspirecv::TransformMatrix rotation_mode_affine = image.GetAffineMatrix();
-            auto rotation_mode_affine_inv = rotation_mode_affine.GetInverse();
-            std::vector<inspirecv::Point2f> affine_pts = inspirecv::ApplyTransformToPoints(pts, rotation_mode_affine_inv);
-            inspirecv::Rect2f mask_rect = inspirecv::MinBoundingRect(affine_pts);
-            BlackingTrackingRegion(image_detect, mask_rect);
-        }
-
-        Timer det_cost_time;
-        DetectFace(image_detect, image.GetPreviewScale());
+        RunDetection(image);
         detection_executed = true;
     }
 
@@ -315,10 +303,7 @@ void FaceTrackModule::UpdateStream(inspirecv::FrameProcess &image) {
 
     // In the track lost recovery mode, if all faces are triggered to be lost, detection will be executed immediately 
     if (m_track_lost_recovery_mode_ && !detection_executed && faces_before_tracking > 0 && trackingFace.empty()) {
-        image.SetPreviewSize(track_preview_size_);
-        inspirecv::Image image_detect = image.ExecutePreviewImageProcessing(true);
-        m_debug_preview_image_size_ = image_detect.Width();
-        DetectFace(image_detect, image.GetPreviewScale());
+        RunDetection(image);
 
         // Reset the detection index to 0
         detection_index_ = 0;
@@ -382,9 +367,47 @@ void FaceTrackModule::BlackingTrackingRegion(inspirecv::Image &image, inspirecv:
     image.Fill(safe_rect, {0, 0, 0});
 }
 
-void FaceTrackModule::DetectFace(const inspirecv::Image &input, float scale) {
-    std::vector<FaceLoc> boxes = (*m_face_detector_)(input);
+void FaceTrackModule::RunDetection(inspirecv::FrameProcess &image) {
+    nms();
+    if (m_detection_tiling_ != nullptr) {
+        image.SetPreviewScale(1.0f);
+        std::vector<inspirecv::Rect2f> mask_rects;
+        const auto rotation_mode_affine_inv = image.GetAffineMatrix().GetInverse();
+        for (const auto &face : trackingFace) {
+            const auto points = face.GetRect().As<float>().ToFourVertices();
+            const auto transformed = inspirecv::ApplyTransformToPoints(points, rotation_mode_affine_inv);
+            mask_rects.push_back(inspirecv::MinBoundingRect(transformed));
+        }
+        std::vector<inspirecv::Rect2f> activity_rects;
+        for (const auto &rect : previous_tracking_rects_) {
+            const auto points = rect.ToFourVertices();
+            const auto transformed = inspirecv::ApplyTransformToPoints(points, rotation_mode_affine_inv);
+            activity_rects.push_back(inspirecv::MinBoundingRect(transformed));
+        }
+        m_debug_preview_image_size_ = m_face_detector_->GetInputSize();
+        const auto boxes = m_detection_tiling_->Detect(image, *m_face_detector_, mask_rects, activity_rects,
+                                                       m_parallel_detector_spec_ready_ ? &m_parallel_detector_spec_ : nullptr);
+        ProcessDetectedFaces(boxes, 1.0f);
+        return;
+    }
 
+    image.SetPreviewSize(track_preview_size_);
+    inspirecv::Image image_detect = image.ExecutePreviewImageProcessing(true);
+    m_debug_preview_image_size_ = image_detect.Width();
+    for (auto const &face : trackingFace) {
+        inspirecv::Rect2i m_mask_rect = face.GetRect();
+        std::vector<inspirecv::Point2f> pts = m_mask_rect.As<float>().ToFourVertices();
+        inspirecv::TransformMatrix rotation_mode_affine = image.GetAffineMatrix();
+        auto rotation_mode_affine_inv = rotation_mode_affine.GetInverse();
+        auto affine_pts = inspirecv::ApplyTransformToPoints(pts, rotation_mode_affine_inv);
+        inspirecv::Rect2f mask_rect = inspirecv::MinBoundingRect(affine_pts);
+        BlackingTrackingRegion(image_detect, mask_rect);
+    }
+    const auto boxes = (*m_face_detector_)(image_detect);
+    ProcessDetectedFaces(boxes, image.GetPreviewScale());
+}
+
+void FaceTrackModule::ProcessDetectedFaces(const FaceLocList &boxes, float scale) {
     if (m_mode_ == DETECT_MODE_TRACK_BY_DETECT) {
         std::vector<Object> objects;
         auto num_of_effective = std::min(boxes.size(), (size_t)max_detected_faces_);
@@ -520,6 +543,13 @@ int FaceTrackModule::InitDetectModel(InspireModel &model) {
     std::vector<int> input_size;
     input_size = model.Config().get<std::vector<int>>("input_size");
 
+    m_parallel_detector_spec_.model = model;
+    m_parallel_detector_spec_.input_size = input_size[0];
+    m_parallel_detector_spec_.cache_key = MakeThreadLocalDetectorCacheKey(model, input_size[0]);
+    m_parallel_detector_spec_.cls_threshold = m_detect_cls_threshold_;
+    m_parallel_detector_spec_.nms_threshold = m_detect_nms_threshold_;
+    m_parallel_detector_spec_ready_ = true;
+
     m_face_detector_ = std::make_shared<FaceDetectAdapt>(input_size[0]);
     auto ret = m_face_detector_->LoadData(model, model.modelType, false);
     if (ret != InferenceWrapper::WrapperOk) {
@@ -547,11 +577,53 @@ int FaceTrackModule::InitFacePoseAndQualityModel(InspireModel &model) {
 }
 
 void FaceTrackModule::SetDetectThreshold(float value) {
+    m_detect_cls_threshold_ = value;
+    m_parallel_detector_spec_.cls_threshold = value;
     m_face_detector_->SetClsThreshold(value);
 }
 
 void FaceTrackModule::SetMinimumFacePxSize(float value) {
     filter_minimum_face_px_size = value;
+}
+
+int32_t FaceTrackModule::ConfigureDetectionTiling(const DetectionTileConfig *config) {
+    if (config == nullptr || config->mode == DetectionTileMode::DISABLED) {
+        m_detection_tiling_.reset();
+        return HSUCCEED;
+    }
+    if (config->mode != DetectionTileMode::FIXED_GRID && config->mode != DetectionTileMode::DYNAMIC_ROI &&
+        config->mode != DetectionTileMode::DYNAMIC_MOSAIC) {
+        return HERR_INVALID_PARAM;
+    }
+    if (config->detect_workers < 0 || config->detect_workers > 256 || config->tile_width < 0 || config->tile_height < 0 ||
+        ((config->tile_width > 0) != (config->tile_height > 0)) || config->max_detect_width <= 0 ||
+        config->max_detect_height <= 0 || config->tile_overlap_x_pct < 0 || config->tile_overlap_x_pct > 90 ||
+        config->tile_overlap_y_pct < 0 || config->tile_overlap_y_pct > 90 || config->max_aspect < 0 ||
+        (config->max_aspect > 0 && config->max_aspect < 1.0f) || config->coarse_min_face_pct <= 0 ||
+        config->coarse_min_face_pct > 100 || config->coarse_detect_interval_frames <= 0 || config->max_tiles_per_frame <= 0) {
+        return HERR_INVALID_PARAM;
+    }
+    if (config->enable_frame_diff &&
+        (config->diff_width < 160 || config->diff_block_size <= 0 || config->full_detect_interval_ms <= 0 ||
+         config->active_roi_ttl_ms < 0 || config->scene_change_ratio_pct <= 0 || config->scene_change_ratio_pct > 100 ||
+         config->max_motion_area_pct <= 0 || config->max_motion_area_pct > 100)) {
+        return HERR_INVALID_PARAM;
+    }
+    if (config->enable_adaptive_scale &&
+        (config->mode == DetectionTileMode::FIXED_GRID || !config->enable_frame_diff || config->adaptive_min_tile_size <= 0 ||
+         config->adaptive_max_tile_size < config->adaptive_min_tile_size || config->scale_cooldown_ms < 0)) {
+        return HERR_INVALID_PARAM;
+    }
+    if (config->max_dynamic_rois <= 0 || config->max_roi_upscale_x100 < 100 || config->mosaic_gutter_px < 0 ||
+        config->max_mosaic_canvases <= 0) {
+        return HERR_INVALID_PARAM;
+    }
+    m_detection_tiling_ = std::make_shared<DetectionTilingModule>(*config);
+    return HSUCCEED;
+}
+
+bool FaceTrackModule::IsDetectionTilingEnabled() const {
+    return m_detection_tiling_ != nullptr;
 }
 
 void FaceTrackModule::SetTrackPreviewSize(int preview_size) {
@@ -648,6 +720,10 @@ void FaceTrackModule::SetLightTrackConfidenceThreshold(float value) {
 void FaceTrackModule::ClearTrackingFace() {
     trackingFace.clear();
     candidate_faces_.clear();
+    previous_tracking_rects_.clear();
+    if (m_detection_tiling_ != nullptr) {
+        m_detection_tiling_->Reset();
+    }
 }
 
 int32_t FaceTrackModule::GetDebugPreviewImageSize() const {

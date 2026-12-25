@@ -290,9 +290,6 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->width_ * scale);
         int scaled_width = static_cast<int>(pImpl->height_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
-        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
-            return img_out;
-        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
@@ -317,9 +314,6 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->width_ * scale);
         int scaled_width = static_cast<int>(pImpl->height_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
-        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
-            return img_out;
-        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());
@@ -344,9 +338,6 @@ inspirecv::Image FrameProcess::ExecuteImageScaleProcessing(const float scale, bo
         int scaled_height = static_cast<int>(pImpl->height_ * scale);
         int scaled_width = static_cast<int>(pImpl->width_ * scale);
         inspirecv::Image img_out(scaled_width, scaled_height, 3);
-        if (scale == 1.0f && pImpl->TryDirectIdentityCopy(img_out, sw, sh, scaled_width, scaled_height)) {
-            return img_out;
-        }
         std::shared_ptr<MNN::Tensor> tensor(
           MNN::Tensor::create<uint8_t>(std::vector<int>{1, scaled_height, scaled_width, 3}, (uint8_t *)img_out.Data()));
         auto ret = process->convert(pImpl->buffer_, sw, sh, 0, tensor.get());

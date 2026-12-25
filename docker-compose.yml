@@ -60,16 +60,30 @@ services:
     volumes:
       - .:/workspace # Mount the project root directory to the container
     command: bash command/build_cross_rk356x_rk3588_aarch64.sh
+  # RK3588 生产 SDK：默认 Debian 11 基线（glibc 2.31，兼容 Debian 11/12 目标机）。
+  # 镜像内工具链在 /usr/bin，脚本以 ARM_CROSS_COMPILE_TOOLCHAIN=/usr 复用同一套
+  # cmake 参数；cmake < 3.20 时脚本自动引导官方二进制包。
   build-cross-rk3588-debian11:
     image: registry.mindseey.cn/rk3588-cross:linaro-debian11
-    platform: linux/arm64
     environment:
       - VERSION=${VERSION}
       - BUILD_THREADS=${BUILD_THREADS:-4}
+      - ARM_CROSS_COMPILE_TOOLCHAIN=/usr
     working_dir: /workspace
     volumes:
       - .:/workspace
-    command: bash command/build_cross_rk3588_debian11.sh
+    command: bash command/build_cross_rk3588.sh
+  # 可选 Debian 12 基线（glibc 2.36，仅兼容 Debian 12+ 目标机）。
+  build-cross-rk3588-debian12:
+    image: registry.mindseey.cn/rk3588-cross:bookworm
+    environment:
+      - VERSION=${VERSION}
+      - BUILD_THREADS=${BUILD_THREADS:-4}
+      - ARM_CROSS_COMPILE_TOOLCHAIN=/usr
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    command: bash command/build_cross_rk3588.sh
   build-cross-android:
     build:
       context: .

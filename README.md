@@ -268,13 +268,17 @@ aarch64-linux-gnu-nm -D \
 
 #### Cross Compile for RK3588 Debian 11 / Debian 12 Compatible SDK
 
-The production RK3588 SDK is built in the Debian 11 cross image so its glibc ABI is the oldest supported baseline, then the same binary is loaded on both Debian 11 and Debian 12:
+The production RK3588 SDK defaults to the Debian 11 baseline so its glibc ABI stays the oldest supported; the same binary then loads on both Debian 11 and Debian 12 targets. A Debian 12 baseline build is available as an option:
 
 ```bash
-docker-compose up build-cross-rk3588-debian11
+# Debian 11 baseline (default, runs the cross build inside the docker image)
+bash command/build_cross_rk3588.sh
+
+# Debian 12 baseline (glibc 2.36, Debian 12+ targets only)
+bash command/build_cross_rk3588.sh --baseline debian12
 ```
 
-The fixed cross image is `registry.mindseey.cn/rk3588-cross:linaro-debian11`. It is an `linux/arm64` native container with GCC 10.2.1, `/rkroot` sysroot and CMake 3.18.4; run it directly on an ARM64 Docker host or with a configured QEMU environment, and mount a CMake ≥3.20 binary because the project requires ≥3.20. On x86_64 build hosts you can also run `command/build_cross_rk3588_debian11.sh` natively with a compatible x86_64 GCC 10 cross toolchain plus the Debian 11 sysroot via `CMAKE_TOOLCHAIN_FILE`, then verify glibc/libstdc++ symbol versions and link with `--no-undefined`. The installed SDK is written to:
+The baseline selects the cross image: `registry.mindseey.cn/rk3588-cross:linaro-debian11` (GCC 10.2.1, glibc 2.31) or `registry.mindseey.cn/rk3588-cross:bookworm` (GCC 12.2.0, glibc 2.36); override with `RK3588_CROSS_IMAGE`. Both images carry the aarch64 cross toolchain at `/usr/bin/aarch64-linux-gnu-*`, cmake and ninja; the Debian 11 image's cmake is 3.18, so the script bootstraps an official CMake ≥3.20 binary into `/opt` automatically. The equivalent compose services are `build-cross-rk3588-debian11` and `build-cross-rk3588-debian12`. To build without docker, run the script natively with a compatible x86_64 GCC cross toolchain plus sysroot via `CMAKE_TOOLCHAIN_FILE` or `ARM_CROSS_COMPILE_TOOLCHAIN`, then verify glibc/libstdc++ symbol versions and link with `--no-undefined`. The installed SDK is written to:
 
 ```bash
 build/inspireface-linux-aarch64-rk3588-debian11-compatible/install/InspireFace
